@@ -149,8 +149,19 @@ setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m.yaml >> /opt/logs/
 |---|---|---|
 | `run-radiance.sh` | 前台：flock、等就绪、预热一发 | 调试 |
 | `start-radiance-bg.sh` | 后台拉起 | 日常 |
-| `stop-radiance.sh` | SIGTERM，2 s 后 SIGKILL | 进游戏前腾显卡 |
+| `stop-radiance.sh` | SIGTERM，等 ≤60 s 写缓存，超时才 SIGKILL | 日常停（`STOP_GRACE=2` 可恢复"立刻掐"） |
 | `stop-radiance-graceful.sh` | 等它自己退出（≤180 s） | **开了 `prefix-cache-save` 必须用** |
+
+**桌面启动器**（`windows/` 目录，装到 `%USERPROFILE%\Radiance\` 并生成桌面快捷方式）：
+
+| 文件 | 作用 |
+|---|---|
+| `radiance-start.cmd` / `radiance-start.ps1` | 双击即启动，窗口里显示 `[38s] 就绪 qwen4-iq3r` + 显存占用 + 缓存加载行 |
+| `radiance-stop.cmd` / `radiance-stop.ps1` | 双击即停，窗口里显示"正在写前缀缓存"和存档大小 |
+| `radiance-start.ps1 -WatchOnly` | 只观察不启动：DSH 插件自动拉起引擎时会弹出同一个窗口 |
+
+> 停止脚本必须等缓存写完再退出。实测 27 万 token 的对话存档 2.6 GB、写盘 7 s；
+> 旧版 2 秒强杀会留下 `prefix-cache.bin.tmp`，下次启动仍是冷读。
 
 ### 5 接入 DSH
 
@@ -310,8 +321,19 @@ Ready in ~40 s. `RADIANCE_NO_PRELOAD=1` is mandatory (the 0002 preload is compil
 |---|---|---|
 | `run-radiance.sh` | Foreground: lock, wait, warm-up | Debugging |
 | `start-radiance-bg.sh` | Background start | Daily use |
-| `stop-radiance.sh` | SIGTERM, SIGKILL after 2 s | Freeing the GPU before gaming |
+| `stop-radiance.sh` | SIGTERM, waits ≤60 s for the cache write, then SIGKILL | Daily stop (`STOP_GRACE=2` restores the old quick kill) |
 | `stop-radiance-graceful.sh` | Waits for a clean exit (≤180 s) | **Required with `prefix-cache-save`** |
+
+**Desktop launchers** (`windows/`, installed to `%USERPROFILE%\Radiance\` with desktop shortcuts):
+
+| File | What it does |
+|---|---|
+| `radiance-start.cmd` / `radiance-start.ps1` | Double-click to start; the window shows `[38s] ready qwen4-iq3r`, the VRAM line and the cache-load line |
+| `radiance-stop.cmd` / `radiance-stop.ps1` | Double-click to stop; shows the cache write and the archive size |
+| `radiance-start.ps1 -WatchOnly` | Watch only: the DSH plugin pops this same window when it autostarts the engine |
+
+> The stop must wait for the cache write. Measured: a 270k-token conversation saves 2.6 GB in 7 s;
+> the old 2-second kill left a `prefix-cache.bin.tmp` and the next start was still cold.
 
 ### 5 DSH integration
 

@@ -1,13 +1,13 @@
-# v1.0.0 — Radiance v2.9.0 on WSL2 / RX 7000
-
 <!--
 GitHub Releases 页面怎么填（复制下面三个字段）：
-  Tag name   : v1.0.0
+  Tag name     : v1.0.0
   Release title: v1.0.0 — Radiance v2.9.0 on WSL2 / RX 7000
-  Target     : main
+  Target       : main
   Release label: None（不是 pre-release）
-  Binaries   : 不要传（模型容器不随仓库分发）
-Release notes 正文 = 下面从「第一个版本」开始到文件末尾的全部内容。
+  Binaries     : 不要传（模型容器不随仓库分发）
+
+Release notes 正文 = 从下面「第一个版本」开始到文件末尾。
+别再写一级标题（`# ...`）：GitHub 会在正文上方渲染 Release title，写了就重复成两个标题。
 -->
 
 第一个版本：把 Radiance v2.9.0 在 Windows 11 + WSL2 + RDNA3（gfx1100）上跑通的完整套件，

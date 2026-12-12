@@ -34,7 +34,6 @@ Radiance 17.4 GB 显存 + 25.8 GB 内存；Strata 15.8 GB 显存 + 31.3 GB 内�
 - `scripts/` 一键准备 / 构建 / 验收 / 体检 + 起停四件套
 - `configs/` IQ3R 与 IQ4R 两份配置（含 KV 前缀缓存）
 - `docs/` 双语部署手册（含图像识别附录）与故障排查
-- `bench/` 上下文基准脚本
 - `build.sh` / `run.sh` 根目录入口
 
 ## 快速开始

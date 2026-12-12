@@ -72,6 +72,8 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 
 必须 clang（GCC 编不过 `abi/rad_builder.h`）。产物 `build-clang/bin/radiance`（≈171 MiB）。
 
+> 这套方案**不支持链式派发**：WSL 没有 `/dev/kfd`，kernargs 只能在主机内存，引擎启动日志会写 `chained launches: off`。不要尝试用 `RADIANCE_AQL_HOST_CHAIN=1` 强制打开（decode 会掉到 45 tok/s）。
+
 ### 3 配置
 
 `configs/qwen4-iq3r-1m.yaml` → `/opt/qwen4-iq3r-1m.yaml`：
@@ -290,6 +292,8 @@ Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `
 | Source B | `core/place/planner.cpp` | Fallback: host-only, non-mappable weights pinned in the host pool |
 
 Clang is mandatory (GCC cannot compile `abi/rad_builder.h`). Output: `build-clang/bin/radiance` (~171 MiB).
+
+> **Chained launches are not supported** here: WSL has no `/dev/kfd`, so kernargs stay in host memory and the engine logs `chained launches: off`. Do not force it with `RADIANCE_AQL_HOST_CHAIN=1` (decode collapses to 45 tok/s).
 
 ### 3 Configuration
 

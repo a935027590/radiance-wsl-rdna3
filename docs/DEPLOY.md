@@ -1,0 +1,342 @@
+# 在 WSL2 / RX 7000 系上部署 Radiance
+
+[中文](#中文) ｜ [English](#english)
+
+---
+
+<a id="中文"></a>
+## 中文
+
+> 基线：Radiance **v2.9.0** / ROCm **7.2.4** / **IQ3R-V4 容器** / RX 7900 XT 20 GB（2026-12-12 实跑）。
+> 三个脚本：`scripts/prepare.sh`（装前置 + 下载）→ `scripts/deploy.sh`（补丁 + 改源码 + 编译）→ `scripts/verify.sh`（验收）。
+
+### 0 前提
+
+| 项 | 要求 |
+|---|---|
+| 系统 | Windows 11（虚拟化开启）+ AMD Adrenalin 驱动 |
+| 磁盘 | ≥150 GB（构建 6.5 GB + 模型 37–40 GB + ROCm 5 GB） |
+| 内存 | ≥32 GiB 可用（host pool 12 GiB） |
+| 显卡 | gfx1100 / 20 GB 起（7900 XT / XTX） |
+
+### 1 文件准备
+
+```bash
+MODEL=iq3r bash scripts/prepare.sh          # 前置 + 源码 + 补丁 + 模型
+bash scripts/prepare.sh prereqs             # 只做 WSL 检查 / ROCm / librocdxg
+bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
+```
+
+环境变量：`MODEL`（`iq3r|iq4r|none`）、`RAD_SRC`（`/opt/radiance29`）、`RAD_PATCHES`（`/opt/radiance-patches`）、`MODELS_DIR`（`/opt/models`）、`DEBS_DIR`（`/opt/debs`）、`HF_ENDPOINT`（默认 `https://hf-mirror.com`）、`VER`、`ROCM_VER`、`ROCDXG_VER`、`SKIP_PREREQS=1`。断点续传：重跑即可。
+
+| # | 项 | 怎么来 | 特殊说明 |
+|---|---|---|---|
+| 1 | **WSL2 + Ubuntu-24.04** | Windows 侧 `wsl --install -d Ubuntu-24.04` | `.wslconfig`：`memory=48GB`（硬上限，超了 OOM kill）、`swapFile` 与 `crashDumpFolder` 放 **E 盘**、改完 `wsl --shutdown`；要能看到 `/dev/dxg` |
+| 2 | **ROCm 7.2.4** | 脚本 `prereqs`（官方 apt 源） | 验证只认 `/opt/rocm/bin/rocminfo`；系统自带的 5.7 版 `libhsa-runtime64` 会抢先 |
+| 3 | **librocdxg**（`rocdxg-roct` 1.2.2） | 脚本自动下载（GitHub Releases，WSL 里不通就退回 `ghfast.top` 镜像，带 sha256 校验） | 离线时把 `rocdxg-roct_1.2.2_amd64.deb` 放进 `/opt/debs/`；**不要**用系统 `libhsakmt.so.1` 软链替代 |
+| 4 | 源码 v2.9.0 | 脚本 `fetch`（codeberg，约 80 MB） | 解压到 `/opt/radiance29` |
+| 5 | 补丁 ×7（`0001–0007`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做 |
+| 6 | 模型容器 | 脚本 `fetch`（见下表） | 3R / 4R 二选一 |
+| 7 | `scripts/deploy.sh` | 仓库自带 | 幂等，可反复跑 |
+| 8 | 配置 | `configs/qwen4-iq3r-1m.yaml` → `/opt/` | 换 4R 只改 `model` 一行 |
+| 9 | 起停脚本 ×4 | `scripts/` 复制到 `/opt/` | 开了 `prefix-cache-save` 必须用 `stop-radiance-graceful.sh` |
+| 10 | `hipcc` 桩 | **deploy.sh 自动创建** | ROCm 7 已移除 hipcc，CMake 仍要找它 |
+
+**模型二选一**（国内走 hf-mirror；官方把域名换成 `huggingface.co`）：
+
+| 模型 | 仓库 | 文件 / 大小 |
+|---|---|---|
+| **IQ3R-V4**（推荐：快、省内存） | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB（带 `SHA256SUMS`） |
+| IQ4R-V4（质量优先，prefill 慢 25–30%） | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
+
+### 2 构建
+
+```bash
+RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh all
+```
+
+`all` = 打补丁 + 源码改动 + 检查 + 编译（32 核约 6 分钟）。`fix` 只改源码，`build` 只编译，`check` 只体检。
+环境变量：`RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU`（`gfx1100`）/ `ROCM` / `JOBS`。
+
+| 改动 | 文件 | 必要性 |
+|---|---|---|
+| 0001（4/5 自动）+ hunk 4 | `core/device/aql.cpp` | 必需；不改起不来 / 启动 SIGSEGV |
+| 0002 + 手工 | `aql.cpp`、`device.h`、`core/engine.cpp` | 预加载代码在、由 `RADIANCE_NO_PRELOAD=1` 关闭 |
+| 0003 | `core/device/aql.cpp` | 必需；DXG 无 GPU 虚拟内存，池整体 carve |
+| 0004 | `core/server/http.cpp` | 必需；`SO_REUSEADDR`，否则重启撞 TIME_WAIT |
+| 0005 | `libr3d/r3d_rows.cpp` | 必需；补 `hc_write_read_bf16` 设备行 |
+| 0006 | `core/runtime/issue.cpp` | 调试用，默认零开销 |
+| 0007 | `core/place/planner.cpp` | 配置相关；只用 `ngram-placement: disk` 才需要 |
+| 源码 A | `libr3d/r3d_rows.cpp` | 必需；无 `/sys/class/kfd` 时认 `/dev/dxg`，否则插件拒绝加载 |
+| 源码 B | `core/place/planner.cpp` | 兜底；host-only 且不可映射的权重进 host pool |
+
+必须 clang（GCC 编不过 `abi/rad_builder.h`）。产物 `build-clang/bin/radiance`（≈171 MiB）。
+
+### 3 配置
+
+`configs/qwen4-iq3r-1m.yaml` → `/opt/qwen4-iq3r-1m.yaml`：
+
+```yaml
+server:
+  host: 0.0.0.0
+  port: 8000
+memory:
+  gpu-headroom-mib: 1024
+  queue-reserve: 4
+models:
+  qwen4-iq3r:
+    model: /opt/models/qwen4-35b-a3b-iq3r-v4.rad
+    tp: 1
+    kv-cache-dtype: i4r
+    max-num-seqs: 1
+    max-model-len: 1048576
+    num-speculative-tokens: 2
+    draft-suffix: on
+    draft-suffix-max: 6
+    placement: expert_tiered
+    host-pool-mib: 12288
+    ngram-placement: disk
+    kv-resident: 1048576
+    checkpoint-slots: 32
+    max-num-batched-tokens: 2048
+
+    # 主机侧前缀缓存：结束的对话把 KV 留在内存，命中就不用重新 prefill（0 = 关）
+    prefix-cache-mib: 8192
+    # 跨重启：优雅退出时把缓存写到这个文件，下次启动校验通过就加载并删除它
+    prefix-cache-save: /opt/prefix-cache.bin
+```
+
+实测（7900 XT，256 token 生成、冷启动，单次样本，机器状态不同时段可差 20%）：
+
+| 上下文 | prefill | decode | 显存 |
+|---|---:|---:|---:|
+| 34.5k | 3,992 tok/s | 302 tok/s | 17.55 GiB |
+| 493.5k | 2,994 tok/s | 186 tok/s | 17.55 GiB |
+
+| 配置项 | 值（可选） | 名称 | 说明 |
+|---|---|---|---|
+| `max-model-len` | `1048576` | 上下文长度 | 根据需要，最大 1M |
+| `kv-resident` | `1048576` | KV 驻留 | 与 `max-model-len` 一致为全驻；**小于**则流式，长上下文更省显存但**掉速**，且无法离线缓存 |
+| `kv-cache-dtype` | `i4r`（`i6r` `i8`） | KV 类型 | 1M 全驻时 6.4 GiB；`i6r` +50%，`i8` 加倍 |
+| `host-pool-mib` | `12288` | 内存缓冲池 | 显存装不下的专家放这里；**太小**会 OOM |
+| `gpu-headroom-mib` | `1024` | 显存保留量 | 留给桌面；**太大**减少可用显存，**太小**桌面卡顿 |
+| `checkpoint-slots` | `32` | 前缀缓存槽位 | 多轮对话做缓存匹配；**太小**命中率下降并重新 prefill |
+| `prefix-cache-mib` | `8192` | 主机侧前缀缓存 | 结束的对话的 KV 拷到内存，命中免 prefill；**KV 流式时不可用** |
+| `prefix-cache-save` | `/opt/prefix-cache.bin` | 跨重启缓存 | 优雅退出写盘，启动加载后删除；**必须**配 `prefix-cache-mib` |
+| `max-num-batched-tokens` | `2048` | 单步 token 上限 | QSA plane 上限 2048，`4096` 拒绝启动 |
+| `num-speculative-tokens` | `2` | 草稿深度 | 默认 2（接受率已 0.99，加到 3 是负收益） |
+| `ngram-placement` | `disk`（`ram`） | PLE 加载 | `disk` 把 19 GiB PLE 表放 SSD；`ram` 多占 19 GiB 内存 |
+| `placement` | `expert_tiered`（`all`） | 专家分层 | 显存不足时下放专家；显存充足可 `all` 全驻 |
+| `draft-suffix-max` | `6`（默认 `7`） | 后缀草稿长度 | 实测 6 与 7 无差异 |
+
+**注释**
+
+1. 不用重启缓存（或改用流式 KV）时，把 `prefix-cache-mib` 与 `prefix-cache-save` 两行删掉。
+2. 前缀缓存实测（32k 对话）：退出 `saved 1.20 GiB in 1.6 s`；重启 `loaded in 0.4 s`；同 prompt `ttft 8.55s → 1.31s`。
+
+### 4 启停
+
+```bash
+export RADIANCE_HOME=/opt/radiance29/build-clang/radiance_home
+export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
+cd /opt/radiance29
+setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
+```
+
+约 40 s 就绪。`RADIANCE_NO_PRELOAD=1` 是必须的（0002 的预载代码已编进去）。**引擎只接受 `--config`**，其他选项要写进 YAML。
+
+| 脚本 | 行为 | 何时用 |
+|---|---|---|
+| `run-radiance.sh` | 前台：flock、等就绪、预热一发 | 调试 |
+| `start-radiance-bg.sh` | 后台拉起 | 日常 |
+| `stop-radiance.sh` | SIGTERM，2 s 后 SIGKILL | 进游戏前腾显卡 |
+| `stop-radiance-graceful.sh` | 等它自己退出（≤180 s） | **开了 `prefix-cache-save` 必须用** |
+
+### 5 接入 DSH
+
+`~/.dsh/profiles/desktop/cordis.patch.yml` 的 `llm-pi-ai` 下：
+
+```yaml
+      radiance:
+        displayName: Radiance (WSL Qwen4)
+        api: openai-completions
+        baseURL: http://127.0.0.1:8000/v1
+        apiKeyEnv: RADIANCE_API_KEY
+        headers:
+          Authorization: Bearer radiance-local
+        models:
+          - id: qwen4-iq3r
+            name: Qwen4 35B A3B IQ3R (Radiance WSL)
+            contextWindow: 1048576
+            maxTokens: 32768
+            input: [text, image]
+```
+
+自动启停用插件 `@local/radiance-control`：`agent/pre-step` 发现 8000 不通时调 `start-radiance-bg.sh`。
+
+### 6 验收
+
+```bash
+CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh
+# 期望：[PASS] 就绪 / model=... max_model_len=1048576 image=True / 文本 1 token / == 全部通过 ==
+```
+
+### 附录 A：图像识别
+
+容器自带视觉塔，`/v1/models` 的 `capabilities.image` 为 `true`，走 OpenAI 兼容的 `image_url`（base64 data URL）。
+
+```bash
+IMAGE=/path/to.png bash scripts/verify.sh        # 端到端验视觉
+```
+
+```python
+import base64, json, urllib.request
+b64 = base64.b64encode(open("a.png","rb").read()).decode()
+payload = {"model": "qwen4-iq3r", "max_tokens": 200, "temperature": 0, "messages": [{
+  "role": "user", "content": [
+    {"type": "text", "text": "Describe this image in one sentence."},
+    {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}}]}]}
+req = urllib.request.Request("http://127.0.0.1:8000/v1/chat/completions",
+        data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+print(json.loads(urllib.request.urlopen(req, timeout=240).read())["choices"][0]["message"]["content"])
+```
+
+| 配置项 | 值 | 说明 |
+|---|---|---|
+| `mm-max-patches` | `auto`（默认 16384） | 一次编码最多多少 patch（16×16 像素一块），即最大图；`0` = 纯文本、视觉塔不加载 |
+| `vision-tower-placement` | `vram`（默认）/ `ram` | 视觉塔放显存还是主机内存；显存紧就改 `ram`，host pool 相应加 1 GiB |
+
+实测：一张 640×320、蓝底白字 "RADIANCE / WSL2 2026" 的 PNG，模型完整读出两行文字（`image=True`，返回一处句描述）。
+
+注意：图越大 patch 越多、prefill 越慢；量化模型的 OCR 精度有限，别用极小字号。视觉 OOM 先查 `host-pool-mib`，不一定是视觉的锅。
+
+---
+
+<a id="english"></a>
+## English
+
+> Baseline: Radiance **v2.9.0** / ROCm **7.2.4** / **IQ3R-V4 container** / RX 7900 XT 20 GB (verified 2026-12-12).
+> Three scripts: `scripts/prepare.sh` (prereqs + downloads) → `scripts/deploy.sh` (patches + source edits + build) → `scripts/verify.sh` (acceptance).
+
+### 0 Requirements
+
+| Item | Requirement |
+|---|---|
+| OS | Windows 11 (virtualisation on) + AMD Adrenalin driver |
+| Disk | ≥150 GB (build 6.5 GB + model 37–40 GB + ROCm 5 GB) |
+| RAM | ≥32 GiB available (host pool 12 GiB) |
+| GPU | gfx1100 / 20 GB or more (7900 XT / XTX) |
+
+### 1 Files
+
+```bash
+MODEL=iq3r bash scripts/prepare.sh          # prereqs + source + patches + model
+bash scripts/prepare.sh prereqs             # only WSL check / ROCm / librocdxg
+bash scripts/prepare.sh fetch               # only source, patches, model
+```
+
+Environment: `MODEL` (`iq3r|iq4r|none`), `RAD_SRC` (`/opt/radiance29`), `RAD_PATCHES` (`/opt/radiance-patches`), `MODELS_DIR` (`/opt/models`), `DEBS_DIR` (`/opt/debs`), `HF_ENDPOINT` (default `https://hf-mirror.com`), `VER`, `ROCM_VER`, `ROCDXG_VER`, `SKIP_PREREQS=1`. Re-run to resume downloads.
+
+| # | Item | How | Notes |
+|---|---|---|---|
+| 1 | **WSL2 + Ubuntu-24.04** | On Windows: `wsl --install -d Ubuntu-24.04` | `.wslconfig`: `memory=48GB` (hard cap), keep `swapFile` and `crashDumpFolder` on a non-system drive, then `wsl --shutdown`; `/dev/dxg` must exist |
+| 2 | **ROCm 7.2.4** | `scripts/prepare.sh prereqs` (official apt repo) | Verify with `/opt/rocm/bin/rocminfo` only; the distro's 5.7 `libhsa-runtime64` shadows it |
+| 3 | **librocdxg** (`rocdxg-roct` 1.2.2) | Downloaded automatically (GitHub Releases, falls back to the `ghfast.top` mirror, sha256 checked) | Offline: drop `rocdxg-roct_1.2.2_amd64.deb` into `/opt/debs/`; never symlink the system `libhsakmt.so.1` |
+| 4 | Source v2.9.0 | `prepare.sh fetch` (codeberg, ~80 MB) | Extracted to `/opt/radiance29` |
+| 5 | 7 patches (`0001–0007`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh` |
+| 6 | Model container | `prepare.sh fetch` | IQ3R or IQ4R |
+| 7 | `scripts/deploy.sh` | In this repo | Idempotent |
+| 8 | Config | `configs/qwen4-iq3r-1m.yaml` → `/opt/` | IQ4R: change the `model` line only |
+| 9 | Start/stop scripts | Copy `scripts/*.sh` to `/opt/` | With `prefix-cache-save`, stop with `stop-radiance-graceful.sh` |
+| 10 | `hipcc` stub | **Created by `deploy.sh`** | ROCm 7 dropped hipcc but CMake still looks for it |
+
+**Pick a model** (hf-mirror for China; replace the host with `huggingface.co` for the official one):
+
+| Model | Repo | File / size |
+|---|---|---|
+| **IQ3R-V4** (recommended: faster, smaller) | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB (`SHA256SUMS` included) |
+| IQ4R-V4 (higher quality, 25–30% slower prefill) | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
+
+### 2 Build
+
+```bash
+RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh all
+```
+
+`all` = patches + source edits + checks + build (~6 min on 32 cores). `fix`, `build`, `check` run the phases separately.
+Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `ROCM` / `JOBS`.
+
+| Change | File | Why |
+|---|---|---|
+| 0001 (4/5 auto) + hunk 4 | `core/device/aql.cpp` | Required: no DXG, kernargs in pinned host memory |
+| 0002 + manual hunks | `aql.cpp`, `device.h`, `core/engine.cpp` | Preload compiled in, disabled by `RADIANCE_NO_PRELOAD=1` |
+| 0003 | `core/device/aql.cpp` | Required: no GPU virtual memory over DXG, pools carved whole |
+| 0004 | `core/server/http.cpp` | Required: `SO_REUSEADDR`, or a restart hits TIME_WAIT |
+| 0005 | `libr3d/r3d_rows.cpp` | Required: adds the `hc_write_read_bf16` device row |
+| 0006 | `core/runtime/issue.cpp` | Debug trace, zero cost by default |
+| 0007 | `core/place/planner.cpp` | Only needed with `ngram-placement: disk` |
+| Source A | `libr3d/r3d_rows.cpp` | Required: accept the machine through `/dev/dxg` when there is no `/sys/class/kfd` |
+| Source B | `core/place/planner.cpp` | Fallback: host-only, non-mappable weights pinned in the host pool |
+
+Clang is mandatory (GCC cannot compile `abi/rad_builder.h`). Output: `build-clang/bin/radiance` (~171 MiB).
+
+### 3 Configuration
+
+`configs/qwen4-iq3r-1m.yaml` → `/opt/qwen4-iq3r-1m.yaml` (same keys as the Chinese section above; the YAML block is language-neutral — see the code block in the Chinese section).
+
+Measured (7900 XT, 256-token generations, cold start, single sample; ±20% between runs):
+
+| Context | prefill | decode | VRAM |
+|---|---:|---:|---:|
+| 34.5k | 3,992 tok/s | 302 tok/s | 17.55 GiB |
+| 493.5k | 2,994 tok/s | 186 tok/s | 17.55 GiB |
+
+Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; `max-num-batched-tokens` cannot exceed 2048 (QSA plane limit); `num-speculative-tokens: 2` (3 is a regression); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
+
+Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit, load `0.4 s` on the next start, then `ttft 8.55s → 1.31s` for the same prompt.
+
+### 4 Start and stop
+
+```bash
+export RADIANCE_HOME=/opt/radiance29/build-clang/radiance_home
+export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
+cd /opt/radiance29
+setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
+```
+
+Ready in ~40 s. `RADIANCE_NO_PRELOAD=1` is mandatory (the 0002 preload is compiled in). The engine accepts **`--config` only**; every other option must live in the YAML.
+
+| Script | Behaviour | When |
+|---|---|---|
+| `run-radiance.sh` | Foreground: lock, wait, warm-up | Debugging |
+| `start-radiance-bg.sh` | Background start | Daily use |
+| `stop-radiance.sh` | SIGTERM, SIGKILL after 2 s | Freeing the GPU before gaming |
+| `stop-radiance-graceful.sh` | Waits for a clean exit (≤180 s) | **Required with `prefix-cache-save`** |
+
+### 5 DSH integration
+
+Under `llm-pi-ai` in `~/.dsh/profiles/desktop/cordis.patch.yml`, use the provider block shown in the Chinese section (`baseURL: http://127.0.0.1:8000/v1`, `apiKeyEnv: RADIANCE_API_KEY`, model id `qwen4-iq3r`, `input: [text, image]`).
+
+### 6 Acceptance
+
+```bash
+CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh
+# expect: ready / model=... max_model_len=1048576 image=True / text 1 token / all passed
+```
+
+### Appendix A: Image recognition
+
+The container ships a vision tower; `/v1/models` reports `capabilities.image = true`, and images go through the OpenAI-compatible `image_url` part (base64 data URL).
+
+```bash
+IMAGE=/path/to.png bash scripts/verify.sh        # end-to-end vision check
+```
+
+Use the same Python payload shown in the Chinese appendix (text part + `image_url` part with `data:image/png;base64,...`).
+
+| Option | Value | Meaning |
+|---|---|---|
+| `mm-max-patches` | `auto` (16384) | Patches per encoder pass (one patch = 16×16 px), i.e. the largest image; `0` serves text only |
+| `vision-tower-placement` | `vram` (default) / `ram` | Where the encoder towers live; switch to `ram` when VRAM is tight (add ~1 GiB to the host pool) |
+
+Bigger images mean more patches and slower prefill; OCR accuracy is bounded by quantization, so avoid tiny fonts. If vision OOMs, check `host-pool-mib` first — it is usually not the tower's fault.

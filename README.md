@@ -10,19 +10,20 @@
 <a id="中文"></a>
 ## 中文
 
-在 Windows 11 + WSL2 + RX 7000 系显卡上跑 [Radiance](https://codeberg.org/StillDeadcode/radiance)（OpenAI 兼容接口），从补丁、构建、配置到验收，全部脚本化。
+在 Windows 11 + WSL2 + RX 7000 系显卡上跑 [Radiance](https://codeberg.org/StillDeadcode/radiance)（OpenAI 兼容接口），从补丁、构建、配置到验收，全部脚本化。长上下文 prefill 约为 Strata 的 2.9 倍，decode 与它打平。
 
-### 实测（RX 7900 XT 20 GB / Ryzen 9 7950X，256 token 生成、温度 0、冷启动）
+### 实测（RX 7900 XT 20 GB，[llama-benchy](https://github.com/ahmetoner/llama-benchy) 0.4.0，单并发）
 
-| 上下文 | **Radiance + IQ3R-V4** prefill / decode | Strata（UD-IQ4_XS + IQ4_NL PLE）prefill / decode |
-|---|---|---:|
-| ~34.5k | **3,992 / 302** | 1,315 / 88.8 |
-| ~471–493k | **2,994 / 186** | 1,210 / 75.1 |
+| 测试 | **Radiance + IQ3R-V4** | Strata（UD-IQ4_XS） |
+|---|---:|---:|
+| prefill 512 token（空上下文） | **2,791 t/s** | 459 t/s |
+| decode 256 token（空上下文） | 119.1 t/s | 101.8 t/s |
+| 30k 上下文首字（ttfr） | **6.8 s** | 19.4 s |
+| decode 256 token（30k 上下文） | 98.5 t/s | **106.8 t/s** |
 
-- **prefill：Radiance 快 2.5–3.0 倍**，**decode 快 2.5–3.4 倍**
-- 两边的数字都取自**各自的引擎日志**（`done from ... ttft=... tok/s` / `serve: prompt ... generated in ...`），不是客户端计时——客户端按"首包到结束"算会被服务端缓冲骗到虚高
-- Strata 的 tokenizer 对同一段文本少 4–5% token（471,323 vs 493,473），即它处理的输入略少
-- ⚠️ 两者模型量化不同（IQR-V4 vs IQ4_XS/IQ4_NL），**不是纯引擎对比**
+- **prefill 快约 2.9 倍**，30k 上下文的首字延迟从 19.4 s 降到 6.8 s——这是真实使用里最明显的差别
+- **decode 基本打平**：空上下文 119 vs 102，30k 下 98.5 vs 106.8（Strata 略高）。别信"decode 快三倍"，那是测法造成的假象
+- 早先一版数据（prefill 3,992 / decode 302）用的是句子打散重排的 prompt，模型输出容易自重复，投机解码命中率被抬高；同一模型换成散文 prompt，decode 会从 336 掉到 113。这类数字不能当"引擎速度"用
 
 **整机占用**（同一台机、Windows 侧取数：先 `wsl --shutdown` 得到空载基线，再分别只跑一个引擎，取增量）：
 
@@ -80,19 +81,20 @@ Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–000
 <a id="english"></a>
 ## English
 
-Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted.
+Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is ~2.9x Strata's; decode is on par.
 
-### Measured (RX 7900 XT 20 GB / Ryzen 9 7950X, 256-token generations, temperature 0, cold start)
+### Measured (RX 7900 XT 20 GB, [llama-benchy](https://github.com/ahmetoner/llama-benchy) 0.4.0, concurrency 1)
 
-| Context | **Radiance + IQ3R-V4** prefill / decode | Strata (UD-IQ4_XS + IQ4_NL PLE) prefill / decode |
-|---|---|---:|
-| ~34.5k | **3,992 / 302** | 1,315 / 88.8 |
-| ~471–493k | **2,994 / 186** | 1,210 / 75.1 |
+| Test | **Radiance + IQ3R-V4** | Strata (UD-IQ4_XS) |
+|---|---:|---:|
+| prefill 512 tokens (empty context) | **2,791 t/s** | 459 t/s |
+| decode 256 tokens (empty context) | 119.1 t/s | 101.8 t/s |
+| 30k context, time to first token | **6.8 s** | 19.4 s |
+| decode 256 tokens at 30k context | 98.5 t/s | **106.8 t/s** |
 
-- **prefill: Radiance is 2.5–3.0× faster**; **decode: 2.5–3.4× faster**
-- Both columns come from each engine's **own log** (`done from ... ttft=... tok/s` / `serve: prompt ... generated in ...`), not client timing — client "first byte to last byte" numbers are inflated when the server buffers its output
-- Strata's tokenizer produces 4–5% fewer tokens for the same text (471,323 vs 493,473), so it reads slightly less input
-- ⚠️ The two use different quantizations (IQR-V4 vs IQ4_XS/IQ4_NL), so this is **not** a pure engine comparison
+- **prefill is ~2.9x faster**; at 30k the first token arrives in 6.8 s instead of 19.4 s — the difference you actually feel
+- **decode is a wash**: 119 vs 102 at empty context, 98.5 vs 106.8 at 30k (Strata slightly ahead). An earlier table claiming "decode 2.5-3.4x faster" was an artifact of the test prompt
+- That earlier data (prefill 3,992 / decode 302) used a shuffled-sentence prompt whose output repeats itself, which inflates speculative decoding; the same model drops from 336 to 113 tok/s when asked for prose
 
 **Whole-machine footprint** (same machine, measured on the Windows side: `wsl --shutdown` for a clean idle baseline, then one engine at a time, deltas shown):
 

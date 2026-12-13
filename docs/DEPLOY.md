@@ -7,7 +7,7 @@
 <a id="中文"></a>
 ## 中文
 
-> 基线：Radiance **v2.9.0** / ROCm **7.2.4** / **IQ3R-V4 容器** / RX 7900 XT 20 GB（2026-12-12 实跑）。
+> 基线：Radiance **v2.9.0** / ROCm **7.2.4** / **IQ3R-V4 + DFlash2 容器** / RX 7900 XT 20 GB。
 > 三个脚本：`scripts/prepare.sh`（装前置 + 下载）→ `scripts/deploy.sh`（补丁 + 改源码 + 编译）→ `scripts/verify.sh`（验收）。
 
 ### 0 前提
@@ -27,7 +27,7 @@ bash scripts/prepare.sh prereqs             # 只做 WSL 检查 / ROCm / librocd
 bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 ```
 
-环境变量：`MODEL`（`iq3r|iq4r|none`）、`RAD_SRC`（`/opt/radiance29`）、`RAD_PATCHES`（`/opt/radiance-patches`）、`MODELS_DIR`（`/opt/models`）、`DEBS_DIR`（`/opt/debs`）、`HF_ENDPOINT`（默认 `https://hf-mirror.com`）、`VER`、`ROCM_VER`、`ROCDXG_VER`、`SKIP_PREREQS=1`。断点续传：重跑即可。
+环境变量：`MODEL`（`df2|iq3r|iq4r|none`，默认 `df2`）、`RAD_SRC`（`/opt/radiance29`）、`RAD_PATCHES`（`/opt/radiance-patches`）、`MODELS_DIR`（`/opt/models`）、`DEBS_DIR`（`/opt/debs`）、`HF_ENDPOINT`（默认 `https://hf-mirror.com`）、`VER`、`ROCM_VER`、`ROCDXG_VER`、`SKIP_PREREQS=1`。断点续传：重跑即可。
 
 | # | 项 | 怎么来 | 特殊说明 |
 |---|---|---|---|
@@ -78,9 +78,10 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 
 ### 3 配置
 
-`configs/qwen4-iq3r-1m.yaml` → `/opt/qwen4-iq3r-1m.yaml`：
+`configs/qwen4-iq3r-1m-df2.yaml` → `/opt/qwen4-iq3r-1m-df2.yaml`：
 
 ```yaml
+# Radiance 2.9 / IQ3R-V4 / 1M i4r 全驻 KV
 server:
   host: 0.0.0.0
   port: 8000
@@ -88,14 +89,15 @@ memory:
   gpu-headroom-mib: 1024
   queue-reserve: 4
 models:
-  qwen4-iq3r:
-    model: /opt/models/qwen4-35b-a3b-iq3r-v4.rad
+  qwen4-iq3r-df2-i4r:
+    model: /opt/models/qwen4-35b-a3b-iq3r-v4-df2.rad
     tp: 1
     kv-cache-dtype: i4r
     max-num-seqs: 1
     max-model-len: 1048576
-    num-speculative-tokens: 2
-    draft-suffix: on
+    num-speculative-tokens: 3
+    draft-window: adaptive
+    draft-suffix: off
     draft-suffix-max: 6
     placement: expert_tiered
     host-pool-mib: 12288
@@ -110,12 +112,13 @@ models:
     prefix-cache-save: /opt/prefix-cache.bin
 ```
 
-实测（7900 XT，256 token 生成、冷启动，单次样本，机器状态不同时段可差 20%）：
+实测（7900 XT，llama-benchy 0.4.0，冷请求、单并发）：
 
 | 上下文 | prefill | decode | 显存 |
 |---|---:|---:|---:|
-| 34.5k | 3,992 tok/s | 302 tok/s | 17.55 GiB |
-| 493.5k | 2,994 tok/s | 186 tok/s | 17.55 GiB |
+| 30k | 4,034 tok/s | 120.5 tok/s | 17.5 GiB |
+| 500k | 3,341 tok/s | 98.4 tok/s | 17.5 GiB |
+| 空上下文首字 | 0.15 s TTFT | 123.9 tok/s | — |
 
 | 配置项 | 值（可选） | 名称 | 说明 |
 |---|---|---|---|
@@ -131,7 +134,8 @@ models:
 | `num-speculative-tokens` | `2` | 草稿深度 | 默认 2（接受率已 0.99，加到 3 是负收益） |
 | `ngram-placement` | `disk`（`ram`） | PLE 加载 | `disk` 把 19 GiB PLE 表放 SSD；`ram` 多占 19 GiB 内存 |
 | `placement` | `expert_tiered`（`all`） | 专家分层 | 显存不足时下放专家；显存充足可 `all` 全驻 |
-| `draft-suffix-max` | `6`（默认 `7`） | 后缀草稿长度 | 实测 6 与 7 无差异 |
+| `draft-window` | `adaptive`（`fixed`） | 草稿窗口 | DFlash2 用 `adaptive`；与 `draft-suffix` 互斥 |
+| `draft-suffix-max` | `6`（默认 `7`） | 后缀草稿长度 | 只有 `draft-suffix: on` 时生效；实测 6 与 7 无差异 |
 
 **注释**
 
@@ -144,7 +148,7 @@ models:
 export RADIANCE_HOME=/opt/radiance29/build-clang/radiance_home
 export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
 cd /opt/radiance29
-setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
+setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m-df2.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
 ```
 
 约 40 s 就绪。`RADIANCE_NO_PRELOAD=1` 是必须的（0002 的预载代码已编进去）。**引擎只接受 `--config`**，其他选项要写进 YAML。
@@ -192,7 +196,7 @@ setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m.yaml >> /opt/logs/
 ### 6 验收
 
 ```bash
-CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh
+CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh
 # 期望：[PASS] 就绪 / model=... max_model_len=1048576 image=True / 文本 1 token / == 全部通过 ==
 ```
 
@@ -230,7 +234,7 @@ print(json.loads(urllib.request.urlopen(req, timeout=240).read())["choices"][0][
 <a id="english"></a>
 ## English
 
-> Baseline: Radiance **v2.9.0** / ROCm **7.2.4** / **IQ3R-V4 container** / RX 7900 XT 20 GB (verified 2026-12-12).
+> Baseline: Radiance **v2.9.0** / ROCm **7.2.4** / **IQ3R-V4 + DFlash2 container** / RX 7900 XT 20 GB.
 > Three scripts: `scripts/prepare.sh` (prereqs + downloads) → `scripts/deploy.sh` (patches + source edits + build) → `scripts/verify.sh` (acceptance).
 
 ### 0 Requirements
@@ -250,7 +254,7 @@ bash scripts/prepare.sh prereqs             # only WSL check / ROCm / librocdxg
 bash scripts/prepare.sh fetch               # only source, patches, model
 ```
 
-Environment: `MODEL` (`iq3r|iq4r|none`), `RAD_SRC` (`/opt/radiance29`), `RAD_PATCHES` (`/opt/radiance-patches`), `MODELS_DIR` (`/opt/models`), `DEBS_DIR` (`/opt/debs`), `HF_ENDPOINT` (default `https://hf-mirror.com`), `VER`, `ROCM_VER`, `ROCDXG_VER`, `SKIP_PREREQS=1`. Re-run to resume downloads.
+Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/radiance29`), `RAD_PATCHES` (`/opt/radiance-patches`), `MODELS_DIR` (`/opt/models`), `DEBS_DIR` (`/opt/debs`), `HF_ENDPOINT` (default `https://hf-mirror.com`), `VER`, `ROCM_VER`, `ROCDXG_VER`, `SKIP_PREREQS=1`. Re-run to resume downloads.
 
 | # | Item | How | Notes |
 |---|---|---|---|
@@ -301,16 +305,17 @@ Clang is mandatory (GCC cannot compile `abi/rad_builder.h`). Output: `build-clan
 
 ### 3 Configuration
 
-`configs/qwen4-iq3r-1m.yaml` → `/opt/qwen4-iq3r-1m.yaml` (same keys as the Chinese section above; the YAML block is language-neutral — see the code block in the Chinese section).
+`configs/qwen4-iq3r-1m-df2.yaml` → `/opt/qwen4-iq3r-1m-df2.yaml` (same keys as the Chinese section above; the YAML block is language-neutral — see the code block in the Chinese section).
 
-Measured (7900 XT, 256-token generations, cold start, single sample; ±20% between runs):
+Measured (7900 XT, llama-benchy 0.4.0, cold requests, concurrency 1):
 
 | Context | prefill | decode | VRAM |
 |---|---:|---:|---:|
-| 34.5k | 3,992 tok/s | 302 tok/s | 17.55 GiB |
-| 493.5k | 2,994 tok/s | 186 tok/s | 17.55 GiB |
+| 30k | 4,034 tok/s | 120.5 tok/s | 17.5 GiB |
+| 500k | 3,341 tok/s | 98.4 tok/s | 17.5 GiB |
+| empty context | 0.15 s TTFT | 123.9 tok/s | — |
 
-Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; `max-num-batched-tokens` cannot exceed 2048 (QSA plane limit); `num-speculative-tokens: 2` (3 is a regression); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
+Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; `max-num-batched-tokens` cannot exceed 2048 (QSA plane limit); `num-speculative-tokens: 3` with the DFlash2 drafter (2 with the plain MTP head); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
 
 Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit, load `0.4 s` on the next start, then `ttft 8.55s → 1.31s` for the same prompt.
 
@@ -320,7 +325,7 @@ Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit
 export RADIANCE_HOME=/opt/radiance29/build-clang/radiance_home
 export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
 cd /opt/radiance29
-setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
+setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m-df2.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
 ```
 
 Ready in ~40 s. `RADIANCE_NO_PRELOAD=1` is mandatory (the 0002 preload is compiled in). The engine accepts **`--config` only**; every other option must live in the YAML.
@@ -350,7 +355,7 @@ Under `llm-pi-ai` in `~/.dsh/profiles/desktop/cordis.patch.yml`, use the provide
 ### 6 Acceptance
 
 ```bash
-CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh
+CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh
 # expect: ready / model=... max_model_len=1048576 image=True / text 1 token / all passed
 ```
 

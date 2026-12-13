@@ -27,16 +27,9 @@ prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）�
 
 > prefill 必须用**冷请求**测：命中前缀缓存时首字会掉到 0.x 秒，按总输入 token 算出来的速率能虚增 2 倍以上。
 
-**模型**（默认用 DFlash2 版，国内走 hf-mirror）：
-
-| 仓库 | 文件 | 大小 |
-|---|---|---:|
-| `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` | 37 GB |
-| `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4`（无草稿，省 37 GB 但 30k decode 从 120 掉到 98） | `qwen4-35b-a3b-iq3r-v4.rad` | 36.7 GB |
-| `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4`（质量优先，prefill 慢 25–30%） | `qwen4-35b-a3b-iq4r-v4.rad` | 39.8 GB |
-
-`qwen4-iq3r-1m-df2.yaml` 之所以快，是因为补丁 0008 给 libr3d 补上了 DFlash2 草稿头要的
-`head_dim 128 / gqa 8 / int8 缓存`窗口注意力。
+**模型**：默认用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址和另外两个选择见
+[`docs/DEPLOY.md`](docs/DEPLOY.md) §1。不带草稿的 MTP 版不依赖补丁 0008 的 kernel，兼容性更好，
+代价是 30k 上下文 decode 从 120 掉到 98。
 
 **整机占用**（同一台机、Windows 侧取数：先 `wsl --shutdown` 得到空载基线，再分别只跑一个引擎，取增量）：
 
@@ -52,7 +45,7 @@ prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）�
 ### 快速开始
 
 ```bash
-MODEL=iq3r ./build.sh            # 前置 + 源码 + 补丁 + 编译 + 装起停脚本（32 核约 6 分钟）
+./build.sh                       # 前置 + 源码 + 补丁 + 编译 + 装起停脚本（32 核约 6 分钟，模型默认 df2）
 cp configs/qwen4-iq3r-1m-df2.yaml /opt/
 ./run.sh -d                      # 后台起服务，约 40 s 就绪
 ./run.sh --probe                 # 只想验证能不能起：起→等就绪→优雅停
@@ -66,7 +59,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 | 路径 | 内容 |
 |---|---|
 | `build.sh` / `run.sh` | 根目录入口：一条命令构建 / 起停服务（`-d`、`--stop`、`--stop-graceful`、`--probe`） |
-| `configs/` | `qwen4-iq3r-1m-df2.yaml`（推荐，DFlash2）、`qwen4-iq3r-1m.yaml`（无草稿）、`qwen4-iq4r-1m.yaml`（质量优先） |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml`（推荐，DFlash2）、`qwen4-iq3r-1m.yaml`（无草稿，兼容性更好）、`qwen4-iq4r-1m.yaml`（质量优先） |
 | `patches/` | 8 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
 | `scripts/` | `prepare.sh`、`deploy.sh`、`verify.sh`、`doctor.sh`、起停 4 件套 |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md)（部署，含图像识别附录）、[`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md)（故障排查） |
@@ -105,16 +98,9 @@ Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
 
 > prefill has to be measured on a **cold request**: a prefix-cache hit drops the first token to a fraction of a second and turns the same total-input arithmetic into a rate twice as high.
 
-**Model** (the DFlash2 build is the default; hf-mirror for China):
-
-| Repo | File | Size |
-|---|---|---:|
-| `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` | 37 GB |
-| `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` (no drafter; saves 37 GB but 30k decode drops 120 -> 98) | `qwen4-35b-a3b-iq3r-v4.rad` | 36.7 GB |
-| `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` (quality first, 25-30% slower prefill) | `qwen4-35b-a3b-iq4r-v4.rad` | 39.8 GB |
-
-`qwen4-iq3r-1m-df2.yaml` is fast because patch 0008 adds the `head_dim 128 / gqa 8 / int8 cache`
-windowed attention the DFlash2 drafter needs.
+**Model**: the IQ3R-V4 container with the DFlash2 drafter by default; the download links and the other
+two choices are in [`docs/DEPLOY.md`](docs/DEPLOY.md) section 1. The drafter-free MTP build needs no
+kernel from patch 0008, so it is the safer choice for compatibility; it costs 120 -> 98 tok/s at 30k.
 
 **Whole-machine footprint** (same machine, measured on the Windows side: `wsl --shutdown` for a clean idle baseline, then one engine at a time, deltas shown):
 
@@ -130,7 +116,7 @@ windowed attention the DFlash2 drafter needs.
 ### Quick start
 
 ```bash
-MODEL=iq3r ./build.sh            # prereqs + source + patches + build + installs the start/stop scripts
+./build.sh                       # prereqs + source + patches + build (MODEL defaults to df2)
 cp configs/qwen4-iq3r-1m-df2.yaml /opt/
 ./run.sh -d                      # serve in the background, ready in ~40 s
 ./run.sh --probe                 # just check it starts: start, wait, graceful stop
@@ -144,7 +130,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 | Path | Contents |
 |---|---|
 | `build.sh` / `run.sh` | Root entry points: one command to build / to serve (`-d`, `--stop`, `--stop-graceful`, `--probe`) |
-| `configs/` | `qwen4-iq3r-1m-df2.yaml` (recommended, DFlash2), `qwen4-iq3r-1m.yaml` (no drafter), `qwen4-iq4r-1m.yaml` (quality first) |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml` (recommended, DFlash2), `qwen4-iq3r-1m.yaml` (no drafter, more compatible), `qwen4-iq4r-1m.yaml` (quality first) |
 | `patches/` | 8 patches; hunks that no longer apply are filled in by `deploy.sh` |
 | `scripts/` | `prepare.sh`, `deploy.sh`, `verify.sh`, `doctor.sh`, four start/stop scripts |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md) (deployment, with a vision appendix), [`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md) |

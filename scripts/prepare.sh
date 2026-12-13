@@ -148,7 +148,7 @@ fetch_model() {
     local repo file size
     case "$MODEL" in
         df2)  repo="davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2"; file="qwen4-35b-a3b-iq3r-v4-df2.rad"; size=39569195008 ;;
-        mx28) repo="davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2"; file="qwen4-35b-a3b-mx28-df2.rad"; size=37904613376 ;;
+        mx28) repo="davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2"; file="qwen4-35b-a3b-mx28-df2.rad"; size=37857918976 ;;
         iq3r) repo="rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4";  file="qwen4-35b-a3b-iq3r-v4.rad"; size=39362695184 ;;
         iq4r) repo="davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4"; file="qwen4-35b-a3b-iq4r-v4.rad"; size=42733756416 ;;
         *)    die "MODEL 只能是 df2 / mx28 / iq3r / iq4r / none，当前 '$MODEL'" ;;

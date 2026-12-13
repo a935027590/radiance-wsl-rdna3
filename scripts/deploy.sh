@@ -30,8 +30,8 @@ skip() { printf '   \033[36mskip\033[0m %s\n' "$*"; }
 warn() { printf '   \033[33mwarn\033[0m %s\n' "$*"; }
 die()  { printf '   \033[31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 
-# 全部 7 个补丁；0002 的 device.h/engine.cpp 两个 hunk 要手工补（由 apply_edits 做）
-PATCHES="0001 0002 0003 0004 0005 0006 0007"
+# 全部 8 个补丁；0002 的 device.h/engine.cpp 两个 hunk 要手工补（由 apply_edits 做）
+PATCHES="0001 0002 0003 0004 0005 0006 0007 0008"
 DXG_MARK='if (g.dxg) g.dev[(size_t)i].host_kargs = true;'
 
 need_src() {

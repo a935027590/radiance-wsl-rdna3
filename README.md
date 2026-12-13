@@ -25,6 +25,16 @@
 
 prefill 是主要差距（2.9 倍），decode 两边打平。
 
+**开 DFlash2 草稿头还能再快一截**：`configs/qwen4-iq3r-1m-df2.yaml` + 补丁 0008（给 libr3d 补一个 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 kernel）。同卡同上下文实测：
+
+| | 无草稿 | +DFlash2 |
+|---|---:|---:|
+| decode 256（空上下文） | 119.1 | **123.9** |
+| decode 256（30k） | 98.5 | **120.5** |
+| prefill 512（30k） | 3,872 | 4,034 |
+
+DFlash2 容器（37 GB）从 Hugging Face 的 `Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` 取，不随仓库分发。
+
 **整机占用**（同一台机、Windows 侧取数：先 `wsl --shutdown` 得到空载基线，再分别只跑一个引擎，取增量）：
 
 | | 显存 | 主机内存 | 合计 |
@@ -89,6 +99,16 @@ Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) 
 | decode 256 tokens at 500k context | 77.5 t/s | 72.5 t/s |
 
 Prefill is the difference (2.9x); decode is on par.
+
+**Enabling the DFlash2 drafter buys more**: `configs/qwen4-iq3r-1m-df2.yaml` plus patch 0008 (a head_dim 128 / gqa 8 / int8-cache windowed attention kernel for libr3d). Same card, same context:
+
+| | no drafter | with DFlash2 |
+|---|---:|---:|
+| decode 256 (empty context) | 119.1 | **123.9** |
+| decode 256 (30k) | 98.5 | **120.5** |
+| prefill 512 (30k) | 3,872 | 4,034 |
+
+The drafter container (37 GB) comes from Hugging Face's `Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2`; it is not shipped here.
 
 **Whole-machine footprint** (same machine, measured on the Windows side: `wsl --shutdown` for a clean idle baseline, then one engine at a time, deltas shown):
 

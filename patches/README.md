@@ -19,6 +19,7 @@ Apply in numeric order. `scripts/deploy.sh` fills in the hunks that no longer ap
 | 0005 | `libr3d/r3d_rows.cpp` | 补 `hc_write_read_bf16` 设备行（bf16 容器的 hyper-connection 算子） | 本仓库 | — |
 | 0006 | `core/runtime/issue.cpp` | `RADIANCE_TRACE_ISSUE=1` 时的派发追踪 | 本仓库 | 默认零开销 |
 | 0007 | `core/place/planner.cpp` | `ngram-placement: disk` 时给 PLE 表保留 host 域 | 本仓库 | 只用 `disk` 才需要 |
+| 0008 | `libr3d/r3dh_attn_window.hip`、`r3d_rows.cpp`、`r3d_plugin.h` | 补 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 | 本仓库 | 只有用 DFlash2 草稿头才需要；不装则是不带 kernel 的一档 |
 
 不打 0002 也可以：`deploy.sh` 会把它当"已编译但不调用"（`RADIANCE_NO_PRELOAD=1`）处理，这也是本文档的默认。
 Skipping 0002 is fine: the preload is compiled in but disabled by `RADIANCE_NO_PRELOAD=1`, which is the default here.

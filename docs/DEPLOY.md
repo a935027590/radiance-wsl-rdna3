@@ -38,7 +38,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 5 | 补丁 ×8（`0001–0008`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做 |
 | 6 | 模型容器 | 脚本 `fetch`（见下表） | 3R / 4R 二选一 |
 | 7 | `scripts/deploy.sh` | 仓库自带 | 幂等，可反复跑 |
-| 8 | 配置 | `configs/qwen4-iq3r-1m.yaml` → `/opt/` | 换 4R 只改 `model` 一行 |
+| 8 | 配置 | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | 换 4R 只改 `model` 一行 |
 | 9 | 起停脚本 ×4 | `scripts/` 复制到 `/opt/` | 开了 `prefix-cache-save` 必须用 `stop-radiance-graceful.sh` |
 | 10 | `hipcc` 桩 | **deploy.sh 自动创建** | ROCm 7 已移除 hipcc，CMake 仍要找它 |
 
@@ -46,7 +46,8 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 
 | 模型 | 仓库 | 文件 / 大小 |
 |---|---|---|
-| **IQ3R-V4**（推荐：快、省内存） | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB（带 `SHA256SUMS`） |
+| **IQ3R-V4 + DFlash2**（推荐：快） | `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` · 36.9 GiB |
+| IQ3R-V4（无草稿头，省 37 GB） | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB（带 `SHA256SUMS`） |
 | IQ4R-V4（质量优先，prefill 慢 25–30%） | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
 
 ### 2 构建
@@ -260,7 +261,7 @@ Environment: `MODEL` (`iq3r|iq4r|none`), `RAD_SRC` (`/opt/radiance29`), `RAD_PAT
 | 5 | 8 patches (`0001–0008`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh` |
 | 6 | Model container | `prepare.sh fetch` | IQ3R or IQ4R |
 | 7 | `scripts/deploy.sh` | In this repo | Idempotent |
-| 8 | Config | `configs/qwen4-iq3r-1m.yaml` → `/opt/` | IQ4R: change the `model` line only |
+| 8 | Config | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | IQ4R: change the `model` line only |
 | 9 | Start/stop scripts | Copy `scripts/*.sh` to `/opt/` | With `prefix-cache-save`, stop with `stop-radiance-graceful.sh` |
 | 10 | `hipcc` stub | **Created by `deploy.sh`** | ROCm 7 dropped hipcc but CMake still looks for it |
 
@@ -268,7 +269,8 @@ Environment: `MODEL` (`iq3r|iq4r|none`), `RAD_SRC` (`/opt/radiance29`), `RAD_PAT
 
 | Model | Repo | File / size |
 |---|---|---|
-| **IQ3R-V4** (recommended: faster, smaller) | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB (`SHA256SUMS` included) |
+| **IQ3R-V4 + DFlash2** (recommended: faster) | `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` · 36.9 GiB |
+| IQ3R-V4 (no drafter; saves 37 GB) | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB (`SHA256SUMS` included) |
 | IQ4R-V4 (higher quality, 25–30% slower prefill) | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
 
 ### 2 Build

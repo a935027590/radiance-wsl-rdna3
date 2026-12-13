@@ -27,15 +27,16 @@ prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）�
 
 > prefill 必须用**冷请求**测：命中前缀缓存时首字会掉到 0.x 秒，按总输入 token 算出来的速率能虚增 2 倍以上。
 
-**开 DFlash2 草稿头还能再快一截**：`configs/qwen4-iq3r-1m-df2.yaml` + 补丁 0008（给 libr3d 补一个 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 kernel）。同卡同上下文实测：
+**模型**（默认用 DFlash2 版，国内走 hf-mirror）：
 
-| | 无草稿 | +DFlash2 |
-|---|---:|---:|
-| decode 256（空上下文） | 119.1 | **123.9** |
-| decode 256（30k） | 98.5 | **120.5** |
-| prefill 512（30k） | 3,872 | 4,034 |
+| 仓库 | 文件 | 大小 |
+|---|---|---:|
+| `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` | 37 GB |
+| `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4`（无草稿，省 37 GB 但 30k decode 从 120 掉到 98） | `qwen4-35b-a3b-iq3r-v4.rad` | 36.7 GB |
+| `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4`（质量优先，prefill 慢 25–30%） | `qwen4-35b-a3b-iq4r-v4.rad` | 39.8 GB |
 
-DFlash2 容器（37 GB）从 Hugging Face 的 `Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` 取，不随仓库分发。
+`qwen4-iq3r-1m-df2.yaml` 之所以快，是因为补丁 0008 给 libr3d 补上了 DFlash2 草稿头要的
+`head_dim 128 / gqa 8 / int8 缓存`窗口注意力。
 
 **整机占用**（同一台机、Windows 侧取数：先 `wsl --shutdown` 得到空载基线，再分别只跑一个引擎，取增量）：
 
@@ -52,11 +53,11 @@ DFlash2 容器（37 GB）从 Hugging Face 的 `Qwen4-35B-A3B-Radiance-IQ3R-V4-DF
 
 ```bash
 MODEL=iq3r ./build.sh            # 前置 + 源码 + 补丁 + 编译 + 装起停脚本（32 核约 6 分钟）
-cp configs/qwen4-iq3r-1m.yaml /opt/
+cp configs/qwen4-iq3r-1m-df2.yaml /opt/
 ./run.sh -d                      # 后台起服务，约 40 s 就绪
 ./run.sh --probe                 # 只想验证能不能起：起→等就绪→优雅停
-CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh   # 完整验收（含视觉）
-python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r \
+CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh   # 完整验收（含视觉）
+python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df2-i4r \
   --pp 512 --tg 256 --runs 2                              # 复现上面的数字
 ```
 
@@ -65,8 +66,8 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r \
 | 路径 | 内容 |
 |---|---|
 | `build.sh` / `run.sh` | 根目录入口：一条命令构建 / 起停服务（`-d`、`--stop`、`--stop-graceful`、`--probe`） |
-| `configs/` | `qwen4-iq3r-1m.yaml`（推荐）、`qwen4-iq4r-1m.yaml`（质量优先，prefill 慢 25–30%） |
-| `patches/` | 7 个 WSL2/DXG 补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml`（推荐，DFlash2）、`qwen4-iq3r-1m.yaml`（无草稿）、`qwen4-iq4r-1m.yaml`（质量优先） |
+| `patches/` | 8 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
 | `scripts/` | `prepare.sh`、`deploy.sh`、`verify.sh`、`doctor.sh`、起停 4 件套 |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md)（部署，含图像识别附录）、[`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md)（故障排查） |
 
@@ -76,18 +77,18 @@ Windows 11（虚拟化开启）+ AMD Adrenalin 驱动；磁盘 ≥150 GB；内�
 
 ### 来源与致谢
 
-补丁 0001–0004 来自 **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)** 的非官方 WSL2 移植项目，其中 0001/0002 是 godzillakong 在 [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341) 的工作，0003/0004 由 bruns20 完成；本仓库在它们之上补了 0005–0007、WSL 下的两处源码改动、配置、脚本与文档。本仓库的目录约定（根目录 `build.sh` / `run.sh`、`patches/`）也参考了那个项目。
+补丁 0001–0004 来自 **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)** 的非官方 WSL2 移植项目，其中 0001/0002 是 godzillakong 在 [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341) 的工作，0003/0004 由 bruns20 完成；本仓库在它们之上补了 0005–0008、WSL 下的两处源码改动、配置、脚本与文档。本仓库的目录约定（根目录 `build.sh` / `run.sh`、`patches/`）也参考了那个项目。
 
 ### 许可
 
-Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–0004 来自社区 PR（codeberg #341，作者 godzillakong / bruns20），0005–0007 与本仓库其余文件为自制。模型容器不随仓库分发，需从 Hugging Face 自行下载（各自的许可）。补丁逐个说明见 [`patches/README.md`](patches/README.md)。
+Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–0004 来自社区 PR（codeberg #341，作者 godzillakong / bruns20），0005–0008 与本仓库其余文件为自制。模型容器不随仓库分发，需从 Hugging Face 自行下载（各自的许可）。补丁逐个说明见 [`patches/README.md`](patches/README.md)。
 
 ---
 
 <a id="english"></a>
 ## English
 
-Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is ~2.9x Strata's; decode is on par.
+Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is ~2.9x Strata's; decode is 13-36% faster with the DFlash2 drafter.
 
 ### Measured (RX 7900 XT 20 GB, [llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0, concurrency 1)
 
@@ -104,15 +105,16 @@ Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
 
 > prefill has to be measured on a **cold request**: a prefix-cache hit drops the first token to a fraction of a second and turns the same total-input arithmetic into a rate twice as high.
 
-**Enabling the DFlash2 drafter buys more**: `configs/qwen4-iq3r-1m-df2.yaml` plus patch 0008 (a head_dim 128 / gqa 8 / int8-cache windowed attention kernel for libr3d). Same card, same context:
+**Model** (the DFlash2 build is the default; hf-mirror for China):
 
-| | no drafter | with DFlash2 |
-|---|---:|---:|
-| decode 256 (empty context) | 119.1 | **123.9** |
-| decode 256 (30k) | 98.5 | **120.5** |
-| prefill 512 (30k) | 3,872 | 4,034 |
+| Repo | File | Size |
+|---|---|---:|
+| `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` | 37 GB |
+| `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` (no drafter; saves 37 GB but 30k decode drops 120 -> 98) | `qwen4-35b-a3b-iq3r-v4.rad` | 36.7 GB |
+| `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` (quality first, 25-30% slower prefill) | `qwen4-35b-a3b-iq4r-v4.rad` | 39.8 GB |
 
-The drafter container (37 GB) comes from Hugging Face's `Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2`; it is not shipped here.
+`qwen4-iq3r-1m-df2.yaml` is fast because patch 0008 adds the `head_dim 128 / gqa 8 / int8 cache`
+windowed attention the DFlash2 drafter needs.
 
 **Whole-machine footprint** (same machine, measured on the Windows side: `wsl --shutdown` for a clean idle baseline, then one engine at a time, deltas shown):
 
@@ -129,11 +131,11 @@ The drafter container (37 GB) comes from Hugging Face's `Qwen4-35B-A3B-Radiance-
 
 ```bash
 MODEL=iq3r ./build.sh            # prereqs + source + patches + build + installs the start/stop scripts
-cp configs/qwen4-iq3r-1m.yaml /opt/
+cp configs/qwen4-iq3r-1m-df2.yaml /opt/
 ./run.sh -d                      # serve in the background, ready in ~40 s
 ./run.sh --probe                 # just check it starts: start, wait, graceful stop
-CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh   # full acceptance (incl. vision)
-python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r \
+CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh   # full acceptance (incl. vision)
+python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df2-i4r \
   --pp 512 --tg 256 --runs 2                              # reproduce the numbers above
 ```
 
@@ -142,8 +144,8 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r \
 | Path | Contents |
 |---|---|
 | `build.sh` / `run.sh` | Root entry points: one command to build / to serve (`-d`, `--stop`, `--stop-graceful`, `--probe`) |
-| `configs/` | `qwen4-iq3r-1m.yaml` (recommended), `qwen4-iq4r-1m.yaml` (higher quality, 25–30% slower prefill) |
-| `patches/` | 7 WSL2/DXG patches; hunks that no longer apply are filled in by `deploy.sh` |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml` (recommended, DFlash2), `qwen4-iq3r-1m.yaml` (no drafter), `qwen4-iq4r-1m.yaml` (quality first) |
+| `patches/` | 8 patches; hunks that no longer apply are filled in by `deploy.sh` |
 | `scripts/` | `prepare.sh`, `deploy.sh`, `verify.sh`, `doctor.sh`, four start/stop scripts |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md) (deployment, with a vision appendix), [`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md) |
 
@@ -153,8 +155,8 @@ Windows 11 with virtualisation; AMD Adrenalin driver; ≥150 GB disk; ≥32 GiB 
 
 ### Credits
 
-Patches 0001–0004 come from **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)**, an unofficial WSL2 port; 0001/0002 are godzillakong's work from [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341), 0003/0004 were written by bruns20. This repository adds patches 0005–0007, the two WSL-specific source edits, configs, scripts and docs — and follows that project's layout conventions (root `build.sh` / `run.sh`, `patches/`).
+Patches 0001–0004 come from **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)**, an unofficial WSL2 port; 0001/0002 are godzillakong's work from [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341), 0003/0004 were written by bruns20. This repository adds patches 0005–0008, the two WSL-specific source edits, configs, scripts and docs — and follows that project's layout conventions (root `build.sh` / `run.sh`, `patches/`).
 
 ### License
 
-Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Patches 0001–0004 come from the community pull request codeberg #341 (authors godzillakong and bruns20); 0005–0007 and everything else here were written for this repository. Model containers are not bundled — download them from Hugging Face under their own terms. Per-patch notes: [`patches/README.md`](patches/README.md).
+Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Patches 0001–0004 come from the community pull request codeberg #341 (authors godzillakong and bruns20); 0005–0008 and everything else here were written for this repository. Model containers are not bundled — download them from Hugging Face under their own terms. Per-patch notes: [`patches/README.md`](patches/README.md).

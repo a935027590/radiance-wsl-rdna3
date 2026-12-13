@@ -6,7 +6,7 @@
 #   ./radiance-prepare.sh fetch        # 只做源码 + 补丁 + 模型
 #
 # 环境变量（都有默认值）：
-#   MODEL        iq3r|iq4r|none   默认 iq4r
+#   MODEL        df2|iq3r|iq4r|none   默认 df2（DFlash2 草稿头，最快）
 #   RAD_SRC      源码目录         /opt/radiance29
 #   RAD_PATCHES  补丁目录         /opt/radiance-patches
 #   MODELS_DIR   模型目录         /opt/models
@@ -18,7 +18,7 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-MODEL=${MODEL:-iq4r}
+MODEL=${MODEL:-df2}
 RAD_SRC=${RAD_SRC:-/opt/radiance29}
 RAD_PATCHES=${RAD_PATCHES:-/opt/radiance-patches}
 MODELS_DIR=${MODELS_DIR:-/opt/models}
@@ -147,9 +147,10 @@ fetch_model() {
     [ "$MODEL" = "none" ] && { say "模型：跳过（MODEL=none）"; return; }
     local repo file size
     case "$MODEL" in
+        df2)  repo="davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2"; file="qwen4-35b-a3b-iq3r-v4-df2.rad"; size=39569195008 ;;
         iq3r) repo="rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4";  file="qwen4-35b-a3b-iq3r-v4.rad"; size=39362695184 ;;
         iq4r) repo="davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4"; file="qwen4-35b-a3b-iq4r-v4.rad"; size=42733756416 ;;
-        *)    die "MODEL 只能是 iq3r / iq4r / none，当前 '$MODEL'" ;;
+        *)    die "MODEL 只能是 df2 / iq3r / iq4r / none，当前 '$MODEL'" ;;
     esac
     say "模型 $MODEL → $MODELS_DIR/$file"
     mkdir -p "$MODELS_DIR"

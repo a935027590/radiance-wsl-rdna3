@@ -14,16 +14,16 @@
 
 ### 实测（RX 7900 XT 20 GB，[llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0，单并发）
 
-| 测试 | **Radiance + IQ3R-V4** | Strata（UD-IQ4_XS） |
+| 指标 | **Radiance + IQ3R-V4（DFlash2）** | Strata（UD-IQ4_XS） |
 |---|---:|---:|
-| prefill 512 token（空上下文） | **2,791 t/s** | 459 t/s |
-| decode 256 token（空上下文） | 119.1 t/s | 101.8 t/s |
-| 30k 上下文首字（ttfr） | **6.8 s** | 19.4 s |
-| decode 256 token（30k 上下文） | 98.5 t/s | **106.8 t/s** |
-| 500k 上下文首字（ttfr） | **136.5 s** | 345.8 s |
-| decode 256 token（500k 上下文） | 77.5 t/s | 72.5 t/s |
+| 首字 TTFT（空上下文） | **0.15 s** | 0.96 s |
+| decode 256（空上下文） | **123.9 t/s** | 101.8 t/s |
+| prefill（30k 上下文） | **4,034 t/s** | 1,333 t/s |
+| decode 256（30k 上下文） | **120.5 t/s** | 106.8 t/s |
+| prefill（500k 上下文） | **3,341 t/s** | 1,237 t/s |
+| decode 256（500k 上下文） | **98.4 t/s** | 72.5 t/s |
 
-prefill 是主要差距（2.9 倍），decode 两边打平。
+prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）。
 
 **开 DFlash2 草稿头还能再快一截**：`configs/qwen4-iq3r-1m-df2.yaml` + 补丁 0008（给 libr3d 补一个 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 kernel）。同卡同上下文实测：
 
@@ -89,16 +89,16 @@ Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) 
 
 ### Measured (RX 7900 XT 20 GB, [llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0, concurrency 1)
 
-| Test | **Radiance + IQ3R-V4** | Strata (UD-IQ4_XS) |
+| Metric | **Radiance + IQ3R-V4 (DFlash2)** | Strata (UD-IQ4_XS) |
 |---|---:|---:|
-| prefill 512 tokens (empty context) | **2,791 t/s** | 459 t/s |
-| decode 256 tokens (empty context) | 119.1 t/s | 101.8 t/s |
-| 30k context, time to first token | **6.8 s** | 19.4 s |
-| decode 256 tokens at 30k context | 98.5 t/s | **106.8 t/s** |
-| 500k context, time to first token | **136.5 s** | 345.8 s |
-| decode 256 tokens at 500k context | 77.5 t/s | 72.5 t/s |
+| Time to first token (empty context) | **0.15 s** | 0.96 s |
+| decode 256 (empty context) | **123.9 t/s** | 101.8 t/s |
+| prefill (30k context) | **4,034 t/s** | 1,333 t/s |
+| decode 256 (30k context) | **120.5 t/s** | 106.8 t/s |
+| prefill (500k context) | **3,341 t/s** | 1,237 t/s |
+| decode 256 (500k context) | **98.4 t/s** | 72.5 t/s |
 
-Prefill is the difference (2.9x); decode is on par.
+Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
 
 **Enabling the DFlash2 drafter buys more**: `configs/qwen4-iq3r-1m-df2.yaml` plus patch 0008 (a head_dim 128 / gqa 8 / int8-cache windowed attention kernel for libr3d). Same card, same context:
 

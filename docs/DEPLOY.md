@@ -262,7 +262,7 @@ bash scripts/prepare.sh prereqs             # only WSL check / ROCm / librocdxg
 bash scripts/prepare.sh fetch               # only source, patches, model
 ```
 
-Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/radiance29`), `RAD_PATCHES` (`/opt/radiance-patches`), `MODELS_DIR` (`/opt/models`), `DEBS_DIR` (`/opt/debs`), `HF_ENDPOINT` (default `https://hf-mirror.com`), `VER`, `ROCM_VER`, `ROCDXG_VER`, `SKIP_PREREQS=1`. Re-run to resume downloads.
+Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/radiance29`), `RAD_PATCHES` (`/opt/radiance-patches`), `MODELS_DIR` (`/opt/models`), `DEBS_DIR` (`/opt/debs`), `HF_ENDPOINT` (default: the mirror `prepare.sh` is set up with; point it at `https://huggingface.co` elsewhere), `VER`, `ROCM_VER`, `ROCDXG_VER`, `SKIP_PREREQS=1`. Re-run to resume downloads.
 
 | # | Item | How | Notes |
 |---|---|---|---|
@@ -277,7 +277,7 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | 9 | Start/stop scripts | Copy `scripts/*.sh` to `/opt/` | With `prefix-cache-save`, stop with `stop-radiance-graceful.sh` |
 | 10 | `hipcc` stub | **Created by `deploy.sh`** | ROCm 7 dropped hipcc but CMake still looks for it |
 
-**Pick a model (by VRAM)** (hf-mirror for China; replace the host with `huggingface.co` for the official one):
+**Pick a model (by VRAM)**: (repo ids resolve on `huggingface.co`; set `HF_ENDPOINT` if you use a mirror)
 
 | Model | VRAM | Repo | Size |
 |---|---|---|---|

@@ -113,7 +113,7 @@ curl -s 127.0.0.1:8000/v1/models         # 服务在跑吗、报什么模型和�
 | 20 | Forcing it with `RADIANCE_AQL_HOST_CHAIN=1` | The counter lives in host memory and every block polls it over PCIe: decode drops from 248 to **45 tok/s**. Keep it off |
 | 21 | No GPU temperature or clocks | `hwmon` and `pp_dpm_*` are empty under WSL, so drift cannot be attributed; the same config varies ~20% between runs |
 | 22 | Source tree or scripts vanished after `wsl --shutdown` | `/tmp` is cleared. Keep sources, prompts and scripts in `/opt` or `/mnt/d` |
-| 23 | codeberg runs at ~100 KB/s | Download the 80 MB source on Windows first; models come from `hf-mirror.com` |
+| 23 | codeberg runs at ~100 KB/s | Download the 80 MB source on Windows first; point `HF_ENDPOINT` at a mirror for the model files |
 
 ### Vision
 

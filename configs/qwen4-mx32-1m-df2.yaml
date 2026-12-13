@@ -21,6 +21,8 @@ models:
     ngram-placement: disk
     kv-resident: 1048576
     checkpoint-slots: 32
+    # 视觉塔放主机内存（省 852 MiB 显存给专家；识图时读权重走 PCIe，低频可接受）
+    vision-tower-placement: ram
     max-num-batched-tokens: 2048
 
     # 主机侧前缀缓存：结束的对话把 KV 留在内存，命中就不用重新 prefill（0 = 关）

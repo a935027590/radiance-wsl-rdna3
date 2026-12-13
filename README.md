@@ -10,20 +10,20 @@
 <a id="中文"></a>
 ## 中文
 
-在 Windows 11 + WSL2 + RX 7000 系显卡上跑 [Radiance](https://codeberg.org/StillDeadcode/radiance)（OpenAI 兼容接口），从补丁、构建、配置到验收，全部脚本化。长上下文 prefill 是 Strata 的 2.7–3.0 倍，decode 快 13–36%（DFlash2 草稿头）。
+在 Windows 11 + WSL2 + RX 7000 系显卡上跑 [Radiance](https://codeberg.org/StillDeadcode/radiance)（OpenAI 兼容接口），从补丁、构建、配置到验收，全部脚本化。长上下文 prefill 约为 Strata 的 3–4 倍，decode 快 33–58%（DFlash2 草稿头）。
 
 ### 实测（RX 7900 XT 20 GB，[llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0，单并发）
 
 | 指标 | **Radiance + IQ3R-V4（DFlash2）** | Strata（UD-IQ4_XS） |
 |---|---:|---:|
-| 首字 TTFT（空上下文） | **0.15 s** | 0.96 s |
-| decode 256（空上下文） | **123.9 t/s** | 101.8 t/s |
-| prefill（30k 上下文） | **4,034 t/s** | 1,333 t/s |
-| decode 256（30k 上下文） | **120.5 t/s** | 106.8 t/s |
-| prefill（500k 上下文） | **3,341 t/s** | 1,237 t/s |
-| decode 256（500k 上下文） | **98.4 t/s** | 72.5 t/s |
+| 首字 TTFT（空上下文） | **0.14 s** | 0.96 s |
+| decode 256（空上下文） | **160.8 t/s** | 101.8 t/s |
+| prefill（30k 上下文） | **5,088 t/s** | 1,333 t/s |
+| decode 256（30k 上下文） | **142.5 t/s** | 106.8 t/s |
+| prefill（500k 上下文） | **3,642 t/s** | 1,237 t/s |
+| decode 256（500k 上下文） | **105.7 t/s** | 72.5 t/s |
 
-prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）。
+prefill 快约 2.9–3.8 倍；decode 快 33–58%（DFlash2 草稿头）。Radiance 列是 2026-12-13 的 vision-ram 配置，Strata 列是 2026-12-12 批次，两者不是同一时段的测量。
 
 **模型**：用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址见 [`docs/DEPLOY.md`](docs/DEPLOY.md) §1。
 
@@ -77,20 +77,20 @@ Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–000
 <a id="english"></a>
 ## English
 
-Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is 2.7-3.0x Strata's; decode is 13-36% faster with the DFlash2 drafter.
+Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is roughly 3-4x Strata's; decode is 33-58% faster with the DFlash2 drafter.
 
 ### Measured (RX 7900 XT 20 GB, [llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0, concurrency 1)
 
 | Metric | **Radiance + IQ3R-V4 (DFlash2)** | Strata (UD-IQ4_XS) |
 |---|---:|---:|
-| Time to first token (empty context) | **0.15 s** | 0.96 s |
-| decode 256 (empty context) | **123.9 t/s** | 101.8 t/s |
-| prefill (30k context) | **4,034 t/s** | 1,333 t/s |
-| decode 256 (30k context) | **120.5 t/s** | 106.8 t/s |
-| prefill (500k context) | **3,341 t/s** | 1,237 t/s |
-| decode 256 (500k context) | **98.4 t/s** | 72.5 t/s |
+| Time to first token (empty context) | **0.14 s** | 0.96 s |
+| decode 256 (empty context) | **160.8 t/s** | 101.8 t/s |
+| prefill (30k context) | **5,088 t/s** | 1,333 t/s |
+| decode 256 (30k context) | **142.5 t/s** | 106.8 t/s |
+| prefill (500k context) | **3,642 t/s** | 1,237 t/s |
+| decode 256 (500k context) | **105.7 t/s** | 72.5 t/s |
 
-Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
+Prefill is roughly 2.9-3.8x faster; decode is 33-58% faster (the DFlash2 drafter). The Radiance column is the 2026-12-13 vision-ram config; the Strata column is the 2026-12-12 batch, so the two are not from one session.
 
 **Model**: the IQ3R-V4 container with the DFlash2 drafter; download links are in
 [`docs/DEPLOY.md`](docs/DEPLOY.md) section 1.

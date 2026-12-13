@@ -112,6 +112,8 @@ models:
     ngram-placement: disk
     kv-resident: 1048576
     checkpoint-slots: 32
+    # 视觉塔放主机内存（省 852 MiB 显存给专家；识图时读权重走 PCIe，低频可接受）
+    vision-tower-placement: ram
     max-num-batched-tokens: 2048
 
     # 主机侧前缀缓存：结束的对话把 KV 留在内存，命中就不用重新 prefill（0 = 关）
@@ -124,9 +126,9 @@ models:
 
 | 上下文 | prefill | decode | 显存 |
 |---|---:|---:|---:|
-| 30k | 4,034 tok/s | 120.5 tok/s | 17.5 GiB |
-| 500k | 3,341 tok/s | 98.4 tok/s | 17.5 GiB |
-| 空上下文首字 | 0.15 s TTFT | 123.9 tok/s | — |
+| 30k | 5,088 tok/s | 142.5 tok/s | 17.4 GiB |
+| 500k | 3,642 tok/s | 105.7 tok/s | 17.4 GiB |
+| 空上下文首字 | 0.14 s TTFT | 160.8 tok/s | — |
 
 | 配置项 | 值（可选） | 名称 | 说明 |
 |---|---|---|---|
@@ -139,9 +141,10 @@ models:
 | `prefix-cache-mib` | `8192` | 主机侧前缀缓存 | 结束的对话的 KV 拷到内存，命中免 prefill；**KV 流式时不可用** |
 | `prefix-cache-save` | `/opt/prefix-cache.bin` | 跨重启缓存 | 优雅退出写盘，启动加载后删除；**必须**配 `prefix-cache-mib` |
 | `max-num-batched-tokens` | `2048` | 单步 token 上限 | QSA plane 上限 2048，`4096` 拒绝启动 |
-| `num-speculative-tokens` | `2` | 草稿深度 | 默认 2（接受率已 0.99，加到 3 是负收益） |
+| `num-speculative-tokens` | `3` | 草稿深度 | DFlash2 要求块是 2 的幂，只有 1/3/7 合法；`2` 直接启动失败，用 3 |
 | `ngram-placement` | `disk`（`ram`） | PLE 加载 | `disk` 把 19 GiB PLE 表放 SSD；`ram` 多占 19 GiB 内存 |
 | `placement` | `expert_tiered`（`all`） | 专家分层 | 显存不足时下放专家；显存充足可 `all` 全驻 |
+| `vision-tower-placement` | `ram`（`vram`） | 视觉塔位置 | 放主机内存省 852 MiB 显存给专家；识图时读权重走 PCIe，低频可接受 |
 | `draft-window` | `adaptive`（`fixed`） | 草稿窗口 | DFlash2 用 `adaptive`；与 `draft-suffix` 互斥 |
 | `draft-suffix-max` | `6`（默认 `7`） | 后缀草稿长度 | 只有 `draft-suffix: on` 时生效；实测 6 与 7 无差异 |
 
@@ -327,9 +330,9 @@ Measured (7900 XT, llama-benchy 0.4.0, cold requests, concurrency 1):
 
 | Context | prefill | decode | VRAM |
 |---|---:|---:|---:|
-| 30k | 4,034 tok/s | 120.5 tok/s | 17.5 GiB |
-| 500k | 3,341 tok/s | 98.4 tok/s | 17.5 GiB |
-| empty context | 0.15 s TTFT | 123.9 tok/s | — |
+| 30k | 5,088 tok/s | 142.5 tok/s | 17.4 GiB |
+| 500k | 3,642 tok/s | 105.7 tok/s | 17.4 GiB |
+| empty context | 0.14 s TTFT | 160.8 tok/s | — |
 
 Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; `max-num-batched-tokens` cannot exceed 2048 (QSA plane limit); `num-speculative-tokens: 3` with the DFlash2 drafter (2 with the plain MTP head); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
 

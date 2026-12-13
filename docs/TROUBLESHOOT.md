@@ -37,6 +37,7 @@ Look up the **first symptom** you see. Each row gives a command — do not guess
 | 16 | 内存吃紧，WSL 只剩几 GiB | `ngram-placement: ram` 吃掉 19 GiB | 改 `disk` |
 | 17 | 长 prompt 报形状不支持 | 少量算子没有宿主实现（本次构建 9/1655） | 正常现象；降低 `max-model-len` |
 | 18 | `No API key for provider: radiance` | `apiKeyEnv` 指向的 key 不存在 | 在 `.dsh/.credentials.yaml` 的 refs 里加 `RADIANCE_API_KEY`，或去掉 `apiKeyEnv` |
+| 30 | 加载大前缀缓存后 decode 变慢，专家显存从约 6 GiB 掉到约 3.8 GiB | 缓存里的活跃会话占住 VRAM KV，专家被挤走 | 接续与速度的交换；要速度就清 `/opt/prefix-cache.bin`，要接续就接受 |
 
 ### WSL 特有（会误导判断，务必先看）
 
@@ -104,6 +105,7 @@ curl -s 127.0.0.1:8000/v1/models         # 服务在跑吗、报什么模型和�
 | 16 | WSL low on RAM | `ngram-placement: ram` costs 19 GiB | Switch to `disk` |
 | 17 | Long prompt reports an unsupported shape | A few ops have no host kernel (9 of 1655 in this build) | Expected; lower `max-model-len` |
 | 18 | `No API key for provider: radiance` | The `apiKeyEnv` key does not exist | Add `RADIANCE_API_KEY` to the refs, or drop `apiKeyEnv` |
+| 30 | Decode slows after a big prefix cache loads; expert VRAM drops from ~6 to ~3.8 GiB | A live session in the cache holds VRAM KV, pushing experts out | The continuity-vs-speed trade; clear `/opt/prefix-cache.bin` for speed, or accept it for continuity |
 
 ### WSL-specific (these mislead people)
 

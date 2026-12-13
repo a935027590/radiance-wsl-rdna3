@@ -42,13 +42,20 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 9 | 起停脚本 ×4 | `scripts/` 复制到 `/opt/` | 开了 `prefix-cache-save` 必须用 `stop-radiance-graceful.sh` |
 | 10 | `hipcc` 桩 | **deploy.sh 自动创建** | ROCm 7 已移除 hipcc，CMake 仍要找它 |
 
-**模型三选一**（国内走 hf-mirror；官方把域名换成 `huggingface.co`）：
+**模型选择（按显存挑）**（国内走 hf-mirror；官方把域名换成 `huggingface.co`）：
 
-| 模型 | 仓库 | 文件 / 大小 |
-|---|---|---|
-| **IQ3R-V4 + DFlash2**（推荐：快） | `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` · 36.9 GiB |
-| IQ3R-V4（无草稿头，省 37 GB） | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB（带 `SHA256SUMS`） |
-| IQ4R-V4（质量优先，prefill 慢 25–30%） | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
+| 模型 | 建议显存 | 仓库 | 文件 / 大小 |
+|---|---|---|---|
+| **IQ3R-V4 + DFlash2**（默认，本文实测就是它） | 20 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` · 36.1 GiB |
+| MX2.8 + DFlash2（16 GB 特调，全部专家驻留显存） | **16 GB** | `davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2` | `qwen4-35b-a3b-mx28-df2.rad` · 35.3 GiB |
+| Swift MX3.2 + DFlash2（20 GB 特调，基座是 Swift 版） | 20 GB | `davetha/Swift-Qwen4-35B-A3B-Radiance-MX3.2-DFlash2` | **待发布**（仓库已建，权重未上传） |
+| Swift IQ4R-V4 + DFlash2（质量优先，基座是 Swift 版） | 24 GB | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ4R-V4-DFlash2` | **待发布**（同上） |
+| IQ3R-V4（无草稿头，不依赖补丁 0008） | 20 GB | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB |
+| IQ4R-V4（无草稿头，质量优先） | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
+
+> 只有前两行和最后两行有现成权重；两个 `Swift-` 仓库目前只有 README（"model file is not here yet"），
+> 而且它们量化的是 `ukisai/Swift-Qwen4-35B-A3B` 这个基座，不是原版模型，效果会不一样。
+> 除默认的 df2 之外，其余容器都要手动下载后改配置里的 `model:` 与模型名。
 
 ### 2 构建
 
@@ -269,13 +276,20 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | 9 | Start/stop scripts | Copy `scripts/*.sh` to `/opt/` | With `prefix-cache-save`, stop with `stop-radiance-graceful.sh` |
 | 10 | `hipcc` stub | **Created by `deploy.sh`** | ROCm 7 dropped hipcc but CMake still looks for it |
 
-**Pick a model** (hf-mirror for China; replace the host with `huggingface.co` for the official one):
+**Pick a model (by VRAM)** (hf-mirror for China; replace the host with `huggingface.co` for the official one):
 
-| Model | Repo | File / size |
-|---|---|---|
-| **IQ3R-V4 + DFlash2** (recommended: faster) | `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` · 36.9 GiB |
-| IQ3R-V4 (no drafter; saves 37 GB) | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB (`SHA256SUMS` included) |
-| IQ4R-V4 (higher quality, 25–30% slower prefill) | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
+| Model | VRAM | Repo | File / size |
+|---|---|---|---|
+| **IQ3R-V4 + DFlash2** (default; the one measured here) | 20 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` | `qwen4-35b-a3b-iq3r-v4-df2.rad` · 36.1 GiB |
+| MX2.8 + DFlash2 (built for 16 GB, every expert resident) | **16 GB** | `davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2` | `qwen4-35b-a3b-mx28-df2.rad` · 35.3 GiB |
+| Swift MX3.2 + DFlash2 (built for 20 GB; Swift base) | 20 GB | `davetha/Swift-Qwen4-35B-A3B-Radiance-MX3.2-DFlash2` | **not published yet** |
+| Swift IQ4R-V4 + DFlash2 (quality first; Swift base) | 24 GB | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ4R-V4-DFlash2` | **not published yet** |
+| IQ3R-V4 (no drafter, does not need patch 0008) | 20 GB | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | `qwen4-35b-a3b-iq3r-v4.rad` · 36.7 GiB |
+| IQ4R-V4 (no drafter, quality first) | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | `qwen4-35b-a3b-iq4r-v4.rad` · 39.8 GiB |
+
+> Only the first two and the last two rows have published weights; both `Swift-` repos carry a README only
+> ("model file is not here yet"), and they quantise `ukisai/Swift-Qwen4-35B-A3B`, a different base model.
+> Everything except the default df2 has to be downloaded and wired into `model:` by hand.
 
 ### 2 Build
 

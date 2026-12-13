@@ -38,7 +38,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 5 | 补丁 ×8（`0001–0008`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做 |
 | 6 | 模型容器 | 脚本 `fetch`（见下表） | 3R / 4R 二选一 |
 | 7 | `scripts/deploy.sh` | 仓库自带 | 幂等，可反复跑 |
-| 8 | 配置 | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | 换 MX3.2 用 `configs/qwen4-mx32-1m-df2.yaml` |
+| 8 | 配置 | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | 换容器只改 `model` 一行 |
 | 9 | 起停脚本 ×4 | `scripts/` 复制到 `/opt/` | 开了 `prefix-cache-save` 必须用 `stop-radiance-graceful.sh` |
 | 10 | `hipcc` 桩 | **deploy.sh 自动创建** | ROCm 7 已移除 hipcc，CMake 仍要找它 |
 
@@ -273,7 +273,7 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | 5 | 8 patches (`0001–0008`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh` |
 | 6 | Model container | `prepare.sh fetch` | IQ3R or IQ4R |
 | 7 | `scripts/deploy.sh` | In this repo | Idempotent |
-| 8 | Config | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | MX3.2: use `configs/qwen4-mx32-1m-df2.yaml` |
+| 8 | Config | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | another container: change the `model` line |
 | 9 | Start/stop scripts | Copy `scripts/*.sh` to `/opt/` | With `prefix-cache-save`, stop with `stop-radiance-graceful.sh` |
 | 10 | `hipcc` stub | **Created by `deploy.sh`** | ROCm 7 dropped hipcc but CMake still looks for it |
 

@@ -25,8 +25,7 @@
 
 prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）。
 
-**模型**：默认用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址见 [`docs/DEPLOY.md`](docs/DEPLOY.md) §1。
-想要更高画质（KL 0.0493 vs 0.0558）就换 MX3.2 那版，代价是 30k 上下文 decode 从 120 掉到 107。
+**模型**：用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址见 [`docs/DEPLOY.md`](docs/DEPLOY.md) §1。
 
 **整机占用**（同一台机、Windows 侧取数：先 `wsl --shutdown` 得到空载基线，再分别只跑一个引擎，取增量）：
 
@@ -56,7 +55,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 | 路径 | 内容 |
 |---|---|
 | `build.sh` / `run.sh` | 根目录入口：一条命令构建 / 起停服务（`-d`、`--stop`、`--stop-graceful`、`--probe`） |
-| `configs/` | `qwen4-iq3r-1m-df2.yaml`（默认，IQ3R + DFlash2）、`qwen4-mx32-1m-df2.yaml`（MX3.2 + DFlash2，质量更高、慢约 16%） |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml`（IQ3R + DFlash2） |
 | `patches/` | 8 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
 | `scripts/` | `prepare.sh`、`deploy.sh`、`verify.sh`、`doctor.sh`、起停 4 件套 |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md)（部署，含图像识别附录）、[`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md)（故障排查） |
@@ -93,9 +92,8 @@ Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) 
 
 Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
 
-**Model**: the IQ3R-V4 container with the DFlash2 drafter by default; download links are in
-[`docs/DEPLOY.md`](docs/DEPLOY.md) section 1. For higher quality (KL 0.0493 vs 0.0558) switch to the
-MX3.2 build; it costs 120 -> 107 tok/s at 30k.
+**Model**: the IQ3R-V4 container with the DFlash2 drafter; download links are in
+[`docs/DEPLOY.md`](docs/DEPLOY.md) section 1.
 
 **Whole-machine footprint** (same machine, measured on the Windows side: `wsl --shutdown` for a clean idle baseline, then one engine at a time, deltas shown):
 
@@ -125,7 +123,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 | Path | Contents |
 |---|---|
 | `build.sh` / `run.sh` | Root entry points: one command to build / to serve (`-d`, `--stop`, `--stop-graceful`, `--probe`) |
-| `configs/` | `qwen4-iq3r-1m-df2.yaml` (default, IQ3R + DFlash2), `qwen4-mx32-1m-df2.yaml` (MX3.2 + DFlash2: better quality, ~16% slower) |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml` (IQ3R + DFlash2) |
 | `patches/` | 8 patches; hunks that no longer apply are filled in by `deploy.sh` |
 | `scripts/` | `prepare.sh`, `deploy.sh`, `verify.sh`, `doctor.sh`, four start/stop scripts |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md) (deployment, with a vision appendix), [`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md) |

@@ -28,8 +28,6 @@ DFlash2 版本：给 gfx1100 补上草稿头缺的那个注意力 kernel，长�
 
 - **i8 KV** 让长上下文 prefill 约 +14%，但 decode −13%；默认仍用 i4r。
 - **4096 分块**只在 ≤256k 上下文时放得下（QSA plane 限制），收益 +6~9%。
-- **MX3.2 + DFlash2** 实测比 IQ3R + DFlash2 慢约 16%，但质量更高（KL 0.0493 vs 0.0558），
-  按需在 `configs/qwen4-mx32-1m-df2.yaml` 里切换。
 - DFlash2 容器（37 GB）不随仓库分发，从 Hugging Face 的
   `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2` 取。
 
@@ -73,8 +71,6 @@ Without the drafter (the previous release): decode 119.1 / 98.5 / 77.5, prefill 
 
 - **i8 KV** adds about 14% prefill on long context and costs 13% decode; the default stays i4r.
 - **4096-token chunks** only fit at ≤256k context (QSA plane limit) and gain 6-9%.
-- **MX3.2 + DFlash2** measured about 16% slower than IQ3R + DFlash2, with higher quality
-  (KL 0.0493 vs 0.0558); switch with `configs/qwen4-mx32-1m-df2.yaml` when quality matters.
 - The DFlash2 container (37 GB) is not shipped here; fetch it from Hugging Face's
   `davetha/Qwen4-35B-A3B-Radiance-IQ3R-V4-DFlash2`.
 

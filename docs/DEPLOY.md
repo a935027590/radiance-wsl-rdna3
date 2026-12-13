@@ -144,6 +144,7 @@ models:
 | `num-speculative-tokens` | `3` | 草稿深度 | DFlash2 要求块是 2 的幂，只有 1/3/7 合法；`2` 直接启动失败，用 3 |
 | `ngram-placement` | `disk`（`ram`） | PLE 加载 | `disk` 把 19 GiB PLE 表放 SSD；`ram` 多占 19 GiB 内存 |
 | `placement` | `expert_tiered`（`all`） | 专家分层 | 显存不足时下放专家；显存充足可 `all` 全驻 |
+| `mm-max-patches` | `auto`（默认 16384） | 单次编码 patch 数 | 最大图（16×16 像素一块）；`0` = 纯文本、视觉塔不加载 |
 | `vision-tower-placement` | `ram`（`vram`） | 视觉塔位置 | 放主机内存省 852 MiB 显存给专家；识图时读权重走 PCIe，低频可接受 |
 | `draft-window` | `adaptive`（`fixed`） | 草稿窗口 | DFlash2 用 `adaptive`；与 `draft-suffix` 互斥 |
 | `draft-suffix-max` | `6`（默认 `7`） | 后缀草稿长度 | 只有 `draft-suffix: on` 时生效；实测 6 与 7 无差异 |
@@ -231,10 +232,7 @@ req = urllib.request.Request("http://127.0.0.1:8000/v1/chat/completions",
 print(json.loads(urllib.request.urlopen(req, timeout=240).read())["choices"][0]["message"]["content"])
 ```
 
-| 配置项 | 值 | 说明 |
-|---|---|---|
-| `mm-max-patches` | `auto`（默认 16384） | 一次编码最多多少 patch（16×16 像素一块），即最大图；`0` = 纯文本、视觉塔不加载 |
-| `vision-tower-placement` | `vram`（默认）/ `ram` | 视觉塔放显存还是主机内存；显存紧就改 `ram`，host pool 相应加 1 GiB |
+配置项（`mm-max-patches`、`vision-tower-placement`）见 [§3 配置表](#3-配置)，这里不重复。
 
 实测：一张 640×320、蓝底白字 "RADIANCE / WSL2 2026" 的 PNG，模型完整读出两行文字（`image=True`，返回一处句描述）。
 
@@ -388,9 +386,6 @@ IMAGE=/path/to.png bash scripts/verify.sh        # end-to-end vision check
 
 Use the same Python payload shown in the Chinese appendix (text part + `image_url` part with `data:image/png;base64,...`).
 
-| Option | Value | Meaning |
-|---|---|---|
-| `mm-max-patches` | `auto` (16384) | Patches per encoder pass (one patch = 16×16 px), i.e. the largest image; `0` serves text only |
-| `vision-tower-placement` | `vram` (default) / `ram` | Where the encoder towers live; switch to `ram` when VRAM is tight (add ~1 GiB to the host pool) |
+Both options (`mm-max-patches`, `vision-tower-placement`) are in the §3 table above; they are not repeated here.
 
 Bigger images mean more patches and slower prefill; OCR accuracy is bounded by quantization, so avoid tiny fonts. If vision OOMs, check `host-pool-mib` first — it is usually not the tower's fault.

@@ -42,7 +42,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 9 | 起停脚本 ×4 | `scripts/` 复制到 `/opt/` | 开了 `prefix-cache-save` 必须用 `stop-radiance-graceful.sh` |
 | 10 | `hipcc` 桩 | **deploy.sh 自动创建** | ROCm 7 已移除 hipcc，CMake 仍要找它 |
 
-**模型二选一**（国内走 hf-mirror；官方把域名换成 `huggingface.co`）：
+**模型三选一**（国内走 hf-mirror；官方把域名换成 `huggingface.co`）：
 
 | 模型 | 仓库 | 文件 / 大小 |
 |---|---|---|

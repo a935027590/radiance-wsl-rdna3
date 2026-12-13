@@ -25,6 +25,8 @@
 
 prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）。
 
+> prefill 必须用**冷请求**测：命中前缀缓存时首字会掉到 0.x 秒，按总输入 token 算出来的速率能虚增 2 倍以上。
+
 **开 DFlash2 草稿头还能再快一截**：`configs/qwen4-iq3r-1m-df2.yaml` + 补丁 0008（给 libr3d 补一个 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 kernel）。同卡同上下文实测：
 
 | | 无草稿 | +DFlash2 |
@@ -99,6 +101,8 @@ Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) 
 | decode 256 (500k context) | **98.4 t/s** | 72.5 t/s |
 
 Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
+
+> prefill has to be measured on a **cold request**: a prefix-cache hit drops the first token to a fraction of a second and turns the same total-input arithmetic into a rate twice as high.
 
 **Enabling the DFlash2 drafter buys more**: `configs/qwen4-iq3r-1m-df2.yaml` plus patch 0008 (a head_dim 128 / gqa 8 / int8-cache windowed attention kernel for libr3d). Same card, same context:
 

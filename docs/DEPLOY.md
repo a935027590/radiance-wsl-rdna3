@@ -35,7 +35,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 2 | **ROCm 7.2.4** | 脚本 `prereqs`（官方 apt 源） | 验证只认 `/opt/rocm/bin/rocminfo`；系统自带的 5.7 版 `libhsa-runtime64` 会抢先 |
 | 3 | **librocdxg**（`rocdxg-roct` 1.2.2） | 脚本自动下载（GitHub Releases，WSL 里不通就退回 `ghfast.top` 镜像，带 sha256 校验） | 离线时把 `rocdxg-roct_1.2.2_amd64.deb` 放进 `/opt/debs/`；**不要**用系统 `libhsakmt.so.1` 软链替代 |
 | 4 | 源码 v2.9.0 | 脚本 `fetch`（codeberg，约 80 MB） | 解压到 `/opt/radiance29` |
-| 5 | 补丁 ×7（`0001–0007`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做 |
+| 5 | 补丁 ×8（`0001–0008`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做 |
 | 6 | 模型容器 | 脚本 `fetch`（见下表） | 3R / 4R 二选一 |
 | 7 | `scripts/deploy.sh` | 仓库自带 | 幂等，可反复跑 |
 | 8 | 配置 | `configs/qwen4-iq3r-1m.yaml` → `/opt/` | 换 4R 只改 `model` 一行 |
@@ -67,6 +67,7 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 | 0005 | `libr3d/r3d_rows.cpp` | 必需；补 `hc_write_read_bf16` 设备行 |
 | 0006 | `core/runtime/issue.cpp` | 调试用，默认零开销 |
 | 0007 | `core/place/planner.cpp` | 配置相关；只用 `ngram-placement: disk` 才需要 |
+| 0008 | `libr3d/r3dh_attn_window.hip`、`r3d_rows.cpp`、`r3d_plugin.h` | 用 DFlash2 草稿头才需要；补 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 |
 | 源码 A | `libr3d/r3d_rows.cpp` | 必需；无 `/sys/class/kfd` 时认 `/dev/dxg`，否则插件拒绝加载 |
 | 源码 B | `core/place/planner.cpp` | 兜底；host-only 且不可映射的权重进 host pool |
 
@@ -256,7 +257,7 @@ Environment: `MODEL` (`iq3r|iq4r|none`), `RAD_SRC` (`/opt/radiance29`), `RAD_PAT
 | 2 | **ROCm 7.2.4** | `scripts/prepare.sh prereqs` (official apt repo) | Verify with `/opt/rocm/bin/rocminfo` only; the distro's 5.7 `libhsa-runtime64` shadows it |
 | 3 | **librocdxg** (`rocdxg-roct` 1.2.2) | Downloaded automatically (GitHub Releases, falls back to the `ghfast.top` mirror, sha256 checked) | Offline: drop `rocdxg-roct_1.2.2_amd64.deb` into `/opt/debs/`; never symlink the system `libhsakmt.so.1` |
 | 4 | Source v2.9.0 | `prepare.sh fetch` (codeberg, ~80 MB) | Extracted to `/opt/radiance29` |
-| 5 | 7 patches (`0001–0007`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh` |
+| 5 | 8 patches (`0001–0008`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh` |
 | 6 | Model container | `prepare.sh fetch` | IQ3R or IQ4R |
 | 7 | `scripts/deploy.sh` | In this repo | Idempotent |
 | 8 | Config | `configs/qwen4-iq3r-1m.yaml` → `/opt/` | IQ4R: change the `model` line only |
@@ -288,6 +289,7 @@ Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `
 | 0005 | `libr3d/r3d_rows.cpp` | Required: adds the `hc_write_read_bf16` device row |
 | 0006 | `core/runtime/issue.cpp` | Debug trace, zero cost by default |
 | 0007 | `core/place/planner.cpp` | Only needed with `ngram-placement: disk` |
+| 0008 | `libr3d/r3dh_attn_window.hip`, `r3d_rows.cpp`, `r3d_plugin.h` | Only needed for the DFlash2 drafter: head_dim 128 / gqa 8 / int8-cache windowed attention |
 | Source A | `libr3d/r3d_rows.cpp` | Required: accept the machine through `/dev/dxg` when there is no `/sys/class/kfd` |
 | Source B | `core/place/planner.cpp` | Fallback: host-only, non-mappable weights pinned in the host pool |
 

@@ -6,7 +6,7 @@ memory:
   gpu-headroom-mib: 1024
   queue-reserve: 4
 models:
-  qwen4-iq3r-df2-i4r:
+  qwen4-iq3r-df2:
     model: /opt/models/qwen4-35b-a3b-iq3r-v4-df2.rad
     tp: 1
     kv-cache-dtype: i4r

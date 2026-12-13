@@ -11,7 +11,7 @@ export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
 export RADIANCE_HOME="$RAD_SRC/build-clang/radiance_home"
 LOG=/opt/logs/radiance.log
 : > "$LOG"
-CFG=${RADIANCE_CONFIG:-/opt/qwen4-iq3r-1m.yaml}
+CFG=${RADIANCE_CONFIG:-/opt/qwen4-iq3r-1m-df2.yaml}
 ./build-clang/bin/radiance --config "$CFG" >>"$LOG" 2>&1 &
 PID=$!
 trap 'kill -TERM $PID 2>/dev/null' INT TERM

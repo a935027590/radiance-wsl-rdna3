@@ -2,12 +2,12 @@
 # verify.sh —— 端到端验收：起服务 → 断言模型/能力 → 发文本 → （可选）发图。
 # 用法：
 #   bash scripts/verify.sh                                  # 用默认配置
-#   CONFIG=/opt/qwen4-iq3r-1m.yaml bash scripts/verify.sh   # 指定配置
+#   CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh   # 指定配置
 #   IMAGE=/path/to.png bash scripts/verify.sh               # 额外验证视觉
 # 退出码 0 = 全过。
 
 set -u
-CONFIG=${CONFIG:-/opt/qwen4-iq3r-1m.yaml}
+CONFIG=${CONFIG:-/opt/qwen4-iq3r-1m-df2.yaml}
 BASE=${BASE:-http://127.0.0.1:8000}
 START=${START:-/opt/start-radiance-bg.sh}
 IMAGE=${IMAGE:-}

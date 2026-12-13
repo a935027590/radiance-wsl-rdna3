@@ -10,7 +10,7 @@
 <a id="中文"></a>
 ## 中文
 
-在 Windows 11 + WSL2 + RX 7000 系显卡上跑 [Radiance](https://codeberg.org/StillDeadcode/radiance)（OpenAI 兼容接口），从补丁、构建、配置到验收，全部脚本化。长上下文 prefill 约为 Strata 的 2.9 倍，decode 与它打平。
+在 Windows 11 + WSL2 + RX 7000 系显卡上跑 [Radiance](https://codeberg.org/StillDeadcode/radiance)（OpenAI 兼容接口），从补丁、构建、配置到验收，全部脚本化。长上下文 prefill 是 Strata 的 2.7–3.0 倍，decode 快 13–36%（DFlash2 草稿头）。
 
 ### 实测（RX 7900 XT 20 GB，[llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0，单并发）
 
@@ -25,11 +25,8 @@
 
 prefill 快 2.7–3.0 倍；decode 快 13–36%（DFlash2 草稿头的功劳）。
 
-> prefill 必须用**冷请求**测：命中前缀缓存时首字会掉到 0.x 秒，按总输入 token 算出来的速率能虚增 2 倍以上。
-
-**模型**：默认用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址和另外两个选择见
-[`docs/DEPLOY.md`](docs/DEPLOY.md) §1。不带草稿的 MTP 版不依赖补丁 0008 的 kernel，兼容性更好，
-代价是 30k 上下文 decode 从 120 掉到 98。
+**模型**：默认用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址见 [`docs/DEPLOY.md`](docs/DEPLOY.md) §1。
+想要更高画质（KL 0.0493 vs 0.0558）就换 MX3.2 那版，代价是 30k 上下文 decode 从 120 掉到 107。
 
 **整机占用**（同一台机、Windows 侧取数：先 `wsl --shutdown` 得到空载基线，再分别只跑一个引擎，取增量）：
 
@@ -50,7 +47,7 @@ cp configs/qwen4-iq3r-1m-df2.yaml /opt/
 ./run.sh -d                      # 后台起服务，约 40 s 就绪
 ./run.sh --probe                 # 只想验证能不能起：起→等就绪→优雅停
 CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh   # 完整验收（含视觉）
-python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df2-i4r \
+python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df2 \
   --pp 512 --tg 256 --runs 2                              # 复现上面的数字
 ```
 
@@ -59,7 +56,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 | 路径 | 内容 |
 |---|---|
 | `build.sh` / `run.sh` | 根目录入口：一条命令构建 / 起停服务（`-d`、`--stop`、`--stop-graceful`、`--probe`） |
-| `configs/` | `qwen4-iq3r-1m-df2.yaml`（推荐，DFlash2）、`qwen4-iq3r-1m.yaml`（无草稿，兼容性更好）、`qwen4-iq4r-1m.yaml`（质量优先） |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml`（默认，IQ3R + DFlash2）、`qwen4-mx32-1m-df2.yaml`（MX3.2 + DFlash2，质量更高、慢约 16%） |
 | `patches/` | 8 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
 | `scripts/` | `prepare.sh`、`deploy.sh`、`verify.sh`、`doctor.sh`、起停 4 件套 |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md)（部署，含图像识别附录）、[`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md)（故障排查） |
@@ -81,7 +78,7 @@ Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–000
 <a id="english"></a>
 ## English
 
-Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is ~2.9x Strata's; decode is 13-36% faster with the DFlash2 drafter.
+Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) on Windows 11 + WSL2 + a Radeon RX 7000 card. Patches, build, configuration and acceptance are all scripted. Long-context prefill is 2.7-3.0x Strata's; decode is 13-36% faster with the DFlash2 drafter.
 
 ### Measured (RX 7900 XT 20 GB, [llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0, concurrency 1)
 
@@ -96,11 +93,9 @@ Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) 
 
 Prefill is 2.7-3.0x faster; decode is 13-36% faster (the DFlash2 drafter).
 
-> prefill has to be measured on a **cold request**: a prefix-cache hit drops the first token to a fraction of a second and turns the same total-input arithmetic into a rate twice as high.
-
-**Model**: the IQ3R-V4 container with the DFlash2 drafter by default; the download links and the other
-two choices are in [`docs/DEPLOY.md`](docs/DEPLOY.md) section 1. The drafter-free MTP build needs no
-kernel from patch 0008, so it is the safer choice for compatibility; it costs 120 -> 98 tok/s at 30k.
+**Model**: the IQ3R-V4 container with the DFlash2 drafter by default; download links are in
+[`docs/DEPLOY.md`](docs/DEPLOY.md) section 1. For higher quality (KL 0.0493 vs 0.0558) switch to the
+MX3.2 build; it costs 120 -> 107 tok/s at 30k.
 
 **Whole-machine footprint** (same machine, measured on the Windows side: `wsl --shutdown` for a clean idle baseline, then one engine at a time, deltas shown):
 
@@ -121,7 +116,7 @@ cp configs/qwen4-iq3r-1m-df2.yaml /opt/
 ./run.sh -d                      # serve in the background, ready in ~40 s
 ./run.sh --probe                 # just check it starts: start, wait, graceful stop
 CONFIG=/opt/qwen4-iq3r-1m-df2.yaml bash scripts/verify.sh   # full acceptance (incl. vision)
-python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df2-i4r \
+python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df2 \
   --pp 512 --tg 256 --runs 2                              # reproduce the numbers above
 ```
 
@@ -130,7 +125,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 | Path | Contents |
 |---|---|
 | `build.sh` / `run.sh` | Root entry points: one command to build / to serve (`-d`, `--stop`, `--stop-graceful`, `--probe`) |
-| `configs/` | `qwen4-iq3r-1m-df2.yaml` (recommended, DFlash2), `qwen4-iq3r-1m.yaml` (no drafter, more compatible), `qwen4-iq4r-1m.yaml` (quality first) |
+| `configs/` | `qwen4-iq3r-1m-df2.yaml` (default, IQ3R + DFlash2), `qwen4-mx32-1m-df2.yaml` (MX3.2 + DFlash2: better quality, ~16% slower) |
 | `patches/` | 8 patches; hunks that no longer apply are filled in by `deploy.sh` |
 | `scripts/` | `prepare.sh`, `deploy.sh`, `verify.sh`, `doctor.sh`, four start/stop scripts |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md) (deployment, with a vision appendix), [`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md) |

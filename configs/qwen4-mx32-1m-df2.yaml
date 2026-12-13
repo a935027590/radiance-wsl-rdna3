@@ -6,14 +6,15 @@ memory:
   gpu-headroom-mib: 1024
   queue-reserve: 4
 models:
-  qwen4-iq3r:
-    model: /opt/models/qwen4-35b-a3b-iq3r-v4.rad
+  qwen4-mx32-df2:
+    model: /opt/models/swift-qwen4-35b-a3b-mx32-df2.rad
     tp: 1
     kv-cache-dtype: i4r
     max-num-seqs: 1
     max-model-len: 1048576
-    num-speculative-tokens: 2
-    draft-suffix: on
+    num-speculative-tokens: 3
+    draft-window: adaptive
+    draft-suffix: off
     draft-suffix-max: 6
     placement: expert_tiered
     host-pool-mib: 12288

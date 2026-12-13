@@ -39,4 +39,4 @@ done
 
 echo
 echo "== 完成 =="
-echo "   下一步：cp configs/qwen4-iq3r-1m.yaml /opt/ && ./run.sh"
+echo "   下一步：cp configs/qwen4-iq3r-1m-df2.yaml /opt/ && ./run.sh"

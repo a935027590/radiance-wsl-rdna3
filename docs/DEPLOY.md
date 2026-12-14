@@ -70,7 +70,7 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 | 改动 | 文件 | 必要性 |
 |---|---|---|
 | 0001（4/5 自动）+ hunk 4 | `core/device/aql.cpp` | 必需；不改起不来 / 启动 SIGSEGV |
-| 0002 + 手工 | `aql.cpp`、`device.h`、`core/engine.cpp` | 预加载代码在、由 `RADIANCE_NO_PRELOAD=1` 关闭 |
+| 0002 + 手工 | `aql.cpp`、`device.h`、`core/engine.cpp` | 预加载启动时执行；**不要设 `RADIANCE_NO_PRELOAD`**（设了会踩 TROUBLESHOOT #31） |
 | 0003 | `core/device/aql.cpp` | 必需；DXG 无 GPU 虚拟内存，池整体 carve |
 | 0004 | `core/server/http.cpp` | 必需；`SO_REUSEADDR`，否则重启撞 TIME_WAIT |
 | 0005 | `libr3d/r3d_rows.cpp` | 必需；补 `hc_write_read_bf16` 设备行 |
@@ -158,12 +158,12 @@ models:
 
 ```bash
 export RADIANCE_HOME=/opt/radiance29/build-clang/radiance_home
-export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
+export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1
 cd /opt/radiance29
 setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m-df2.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
 ```
 
-约 40 s 就绪。`RADIANCE_NO_PRELOAD=1` 是必须的（0002 的预载代码已编进去）。**引擎只接受 `--config`**，其他选项要写进 YAML。
+约 40 s 就绪。启动时预载全部 kernel module（日志 `device: N kernel(s) loaded ahead of the first request`，2.9.0 构建实测 3955 / 244 ms）。**不要设 `RADIANCE_NO_PRELOAD`**：关了会退化成运行中懒加载并挂死队列。**引擎只接受 `--config`**，其他选项要写进 YAML。
 
 | 脚本 | 行为 | 何时用 |
 |---|---|---|
@@ -306,7 +306,7 @@ Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `
 | Change | File | Why |
 |---|---|---|
 | 0001 (4/5 auto) + hunk 4 | `core/device/aql.cpp` | Required: no DXG, kernargs in pinned host memory |
-| 0002 + manual hunks | `aql.cpp`, `device.h`, `core/engine.cpp` | Preload compiled in, disabled by `RADIANCE_NO_PRELOAD=1` |
+| 0002 + manual hunks | `aql.cpp`, `device.h`, `core/engine.cpp` | Preload runs at start; do **not** set `RADIANCE_NO_PRELOAD` (TROUBLESHOOT #31) |
 | 0003 | `core/device/aql.cpp` | Required: no GPU virtual memory over DXG, pools carved whole |
 | 0004 | `core/server/http.cpp` | Required: `SO_REUSEADDR`, or a restart hits TIME_WAIT |
 | 0005 | `libr3d/r3d_rows.cpp` | Required: adds the `hc_write_read_bf16` device row |
@@ -340,12 +340,12 @@ Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit
 
 ```bash
 export RADIANCE_HOME=/opt/radiance29/build-clang/radiance_home
-export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
+export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1
 cd /opt/radiance29
 setsid ./build-clang/bin/radiance --config /opt/qwen4-iq3r-1m-df2.yaml >> /opt/logs/radiance.log 2>&1 < /dev/null &
 ```
 
-Ready in ~40 s. `RADIANCE_NO_PRELOAD=1` is mandatory (the 0002 preload is compiled in). The engine accepts **`--config` only**; every other option must live in the YAML.
+Ready in ~40 s. All kernel modules preload at start (`device: N kernel(s) loaded ahead of the first request`; 3955 in 244 ms on the 2.9.0 build). Do **not** set `RADIANCE_NO_PRELOAD`: disabling it makes modules load lazily while kernels run and hangs the queue. The engine accepts **`--config` only**; every other option must live in the YAML.
 
 | Script | Behaviour | When |
 |---|---|---|

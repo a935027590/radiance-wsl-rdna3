@@ -7,7 +7,11 @@ exec 9>/run/radiance.lock
 flock -n 9 || { echo "radiance already running"; exit 1; }
 RAD_SRC=${RAD_SRC:-/opt/radiance29}
 cd "$RAD_SRC"
-export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1 RADIANCE_NO_PRELOAD=1
+# Do NOT export RADIANCE_NO_PRELOAD: it turns module loading lazy, and on WSL2/DXG a module
+# first loaded under a running kernel hangs the queue (docs/TROUBLESHOOT.md #31). The startup
+# preload (aql_preload_modules) is now safe: 3955 kernels in 244 ms on the 2.9.0 build.
+unset RADIANCE_NO_PRELOAD 2>/dev/null || true
+export HSA_ENABLE_DXG_DETECTION=1 RADIANCE_DXG=1
 export RADIANCE_HOME="$RAD_SRC/build-clang/radiance_home"
 LOG=/opt/logs/radiance.log
 : > "$LOG"

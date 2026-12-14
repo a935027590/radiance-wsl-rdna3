@@ -214,8 +214,8 @@ else:
     else:
         s = s.replace(a, a + '\n'
             '/* Loads every registered kernel module on every card (aql.cpp); call with the card\n'
-            ' * idle, before serving. Returns the kernels resolved. RADIANCE_NO_PRELOAD=1 keeps the\n'
-            ' * call off (on WSL2/DXG the preload itself faults inside the code-object parser). */\n'
+            ' * idle, before serving. Returns the kernels resolved. RADIANCE_NO_PRELOAD=1 keeps\n'
+            ' * the call off; do not set it -- lazy loads while kernels run hang WSL2/DXG. */\n'
             'int     aql_preload_modules(void);', 1)
         write(p, s)
         ok('device.h: aql_preload_modules 声明')
@@ -232,8 +232,8 @@ else:
         block = a + '''
 
     /* Every kernel module loads now, while the card is idle: a module first loaded under a running
-     * kernel hangs the queue on WSL2/DXG. RADIANCE_NO_PRELOAD=1 keeps it off -- on WSL2/DXG the
-     * preload itself faults inside the code-object parser (bundle_code_object). */
+     * kernel hangs the queue on WSL2/DXG. RADIANCE_NO_PRELOAD=1 keeps it off; the old
+     * bundle_code_object fault is gone on 2.9.0, so leave the preload on. */
     if (!std::getenv("RADIANCE_NO_PRELOAD")) {
         const auto t0 = std::chrono::steady_clock::now();
         const int n = aql_preload_modules();

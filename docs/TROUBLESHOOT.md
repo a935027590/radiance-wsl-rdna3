@@ -18,7 +18,7 @@ Look up the **first symptom** you see. Each row gives a command — do not guess
 | 2 | rocminfo 看不到 `gfx1100` | 缺 DXG 检测 / 缺 librocdxg | `HSA_ENABLE_DXG_DETECTION=1 /opt/rocm/bin/rocminfo \| grep gfx`；确认 `rocdxg-roct` 已装 |
 | 3 | `out of memory`，卡上只剩几十 MiB | `host-pool-mib` 太小，专家溢出 | 加 2–4 GiB；20 GB 卡上 12288 是实测可用值 |
 | 4 | 启动卡住，日志 `no queue advance for 5 s` | 上一次进程被强杀，GPU 队列状态脏 | `wsl --shutdown` 再起（WSL 下唯一可靠办法） |
-| 5 | `bundle_code_object` 段错误 | 补丁 0002 的预载被执行 | 必须导出 `RADIANCE_NO_PRELOAD=1`（起停脚本已带） |
+| 5 | （旧构建）`bundle_code_object` 段错误 | 2.9.0 之前的预载崩在这；**当前构建已不崩**（2026-12-14：3955 kernel / 244 ms） | **不要**设 `RADIANCE_NO_PRELOAD`——设了会踩 #31 |
 | 6 | `plugin 'libr3d' declines this machine`，随后几百条 `no op reads it` | 没有 `/sys/class/kfd`，且 `r3d_rows.cpp` 的 `/dev/dxg` 兜底没打 | 跑 `scripts/deploy.sh check`，看源码改动 A |
 | 7 | `Address already in use` | 上一进程没退干净，或缺 0004 | `/opt/stop-radiance.sh` 后重试；确认 0004 已打 |
 | 8 | `E radiance takes its settings from a YAML file` | 命令行多传了参数 | 引擎**只接受 `--config`**，其余选项写进 YAML（如 `live: true`、`expert-stats:`） |
@@ -38,6 +38,7 @@ Look up the **first symptom** you see. Each row gives a command — do not guess
 | 17 | 长 prompt 报形状不支持 | 少量算子没有宿主实现（本次构建 9/1655） | 正常现象；降低 `max-model-len` |
 | 18 | `No API key for provider: radiance` | `apiKeyEnv` 指向的 key 不存在 | 在 `.dsh/.credentials.yaml` 的 refs 里加 `RADIANCE_API_KEY`，或去掉 `apiKeyEnv` |
 | 30 | 加载大前缀缓存后 decode 变慢，专家显存从约 6 GiB 掉到约 3.8 GiB | 缓存里的活跃会话占住 VRAM KV，专家被挤走 | 接续与速度的交换；要速度就清 `/opt/prefix-cache.bin`，要接续就接受 |
+| 31 | 启动后第一个请求挂死：`no queue advance`/`packet type 1`，或 step 线程停 futex；`gdb` 见 rank 线程在 `module_load`（HSA），step 线程等 `RankBarrier`；主机有 `0x141` WATCHDOG dump | 设了 `RADIANCE_NO_PRELOAD=1`：kernel 模块在运行中的 kernel 底下懒加载，WSL2/DXG 挂死队列 | 去掉 `RADIANCE_NO_PRELOAD`，让启动时空闲预载（2.9.0 构建实测 3955 kernel / 244 ms，diagnose 全套通过） |
 
 ### WSL 特有（会误导判断，务必先看）
 
@@ -86,7 +87,7 @@ curl -s 127.0.0.1:8000/v1/models         # 服务在跑吗、报什么模型和�
 | 2 | rocminfo shows no `gfx1100` | DXG detection off, or librocdxg missing | `HSA_ENABLE_DXG_DETECTION=1 /opt/rocm/bin/rocminfo \| grep gfx`; check `rocdxg-roct` is installed |
 | 3 | `out of memory`, only tens of MiB left on the card | `host-pool-mib` too small, experts spill | Raise it by 2–4 GiB; 12288 is the measured value for a 20 GB card |
 | 4 | Startup hangs, `no queue advance for 5 s` | Previous process was killed hard; queue state is stale | `wsl --shutdown`, then start again — the only reliable fix under WSL |
-| 5 | `bundle_code_object` segfault | Patch 0002's preload runs | Export `RADIANCE_NO_PRELOAD=1` (the start scripts already do) |
+| 5 | `bundle_code_object` segfault (older builds) | Preload crashed there before 2.9.0; **not on the current build** (2026-12-14: 3955 kernels / 244 ms) | Do **not** set `RADIANCE_NO_PRELOAD` — it lands you on #31 |
 | 6 | `plugin 'libr3d' declines this machine`, then hundreds of `no op reads it` | No `/sys/class/kfd` and the `/dev/dxg` fallback is missing | `scripts/deploy.sh check`, source change A |
 | 7 | `Address already in use` | Stale process, or patch 0004 missing | `/opt/stop-radiance.sh`, retry; confirm 0004 |
 | 8 | `E radiance takes its settings from a YAML file` | Extra CLI flags | The engine takes **`--config` only**; move every option into the YAML (`live: true`, `expert-stats:`) |
@@ -106,6 +107,7 @@ curl -s 127.0.0.1:8000/v1/models         # 服务在跑吗、报什么模型和�
 | 17 | Long prompt reports an unsupported shape | A few ops have no host kernel (9 of 1655 in this build) | Expected; lower `max-model-len` |
 | 18 | `No API key for provider: radiance` | The `apiKeyEnv` key does not exist | Add `RADIANCE_API_KEY` to the refs, or drop `apiKeyEnv` |
 | 30 | Decode slows after a big prefix cache loads; expert VRAM drops from ~6 to ~3.8 GiB | A live session in the cache holds VRAM KV, pushing experts out | The continuity-vs-speed trade; clear `/opt/prefix-cache.bin` for speed, or accept it for continuity |
+| 31 | First request after start hangs: `no queue advance` / `packet type 1`, or the step thread parks in futex; `gdb` shows the rank thread in `module_load` (HSA) and the step thread on `RankBarrier`; host writes a `0x141` WATCHDOG dump | `RADIANCE_NO_PRELOAD=1` was set: modules load lazily while kernels run, which hangs the queue under WSL2/DXG | Drop `RADIANCE_NO_PRELOAD` so modules preload while the card is idle (3955 kernels in 244 ms on 2.9.0; full diagnose passed) |
 
 ### WSL-specific (these mislead people)
 

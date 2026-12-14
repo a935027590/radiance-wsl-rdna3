@@ -144,8 +144,8 @@ models:
 | `checkpoint-slots` | `32` | 前缀缓存槽位 | 多轮对话做缓存匹配；**太小**命中率下降并重新 prefill |
 | `prefix-cache-mib` | `8192` | 主机侧前缀缓存 | 结束的对话的 KV 拷到内存，命中免 prefill；**KV 流式时不可用** |
 | `prefix-cache-save` | `/opt/prefix-cache.bin` | 跨重启缓存 | 优雅退出写盘，启动加载后删除；**必须**配 `prefix-cache-mib` |
-| `max-num-batched-tokens` | `2048` | 单步 token 上限 | QSA plane 上限 2048，`4096` 拒绝启动 |
-| `num-speculative-tokens` | `3` | 草稿深度 | DFlash2 要求块是 2 的幂，只有 1/3/7 合法；`2` 直接启动失败，用 3 |
+| `max-num-batched-tokens` | `2048` | 单步 token 上限 | 和 `checkpoint-interval`、`max-model-len` 一起定：chunk 4096 要 `checkpoint-interval: 4096` 且窗口 ≤512K；8192 要 interval 8192 且 ≤256K；1M 只有 2048（QSA score plane 限制；`prefill-span: 2` 可在 1M 上开 4096，但 span arena 吃显存） |
+| `num-speculative-tokens` | `3`（长上下文可用 `7`） | 草稿深度 | 只有 1/3/7 合法（`2` 直接启动失败）；短上下文用 3，长上下文（512K/1M）可用 7 |
 | `ngram-placement` | `disk`（`ram`） | PLE 加载 | `disk` 把 19 GiB PLE 表放 SSD；`ram` 多占 19 GiB 内存 |
 | `placement` | `expert_tiered`（`all`） | 专家分层 | 显存不足时下放专家；显存充足可 `all` 全驻 |
 | `mm-max-patches` | `auto`（默认 16384） | 单次编码 patch 数 | 最大图（16×16 像素一块）；`0` = 纯文本、视觉塔不加载 |
@@ -338,7 +338,7 @@ Measured (7900 XT, llama-benchy 0.4.0, cold requests, concurrency 1):
 | 500k | 3,642 tok/s | 105.7 tok/s | 17.4 GiB |
 | empty context | 0.14 s TTFT | 160.8 tok/s | — |
 
-Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; `max-num-batched-tokens` cannot exceed 2048 (QSA plane limit); `num-speculative-tokens: 3` with the DFlash2 drafter (2 with the plain MTP head); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
+Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; chunk size pairs with `checkpoint-interval` and `max-model-len` (4096 needs `checkpoint-interval: 4096` and a ≤512K window; 8192 needs interval 8192 and ≤256K; 1M stays at 2048 — QSA plane limit; `prefill-span: 2` allows 4096 at 1M at an arena cost); `num-speculative-tokens: 3` for short context, `7` is fine on long context (only 1/3/7 are legal; 2 fails to start); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
 
 Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit, load `0.4 s` on the next start, then `ttft 8.55s → 1.31s` for the same prompt.
 

@@ -124,6 +124,8 @@ models:
     prefix-cache-save: /opt/prefix-cache.bin
 ```
 
+> 可选档：**IQ8R + 512K 窗口 + chunk 4096** → `configs/swift-iq8r-512k-c4096.yaml`。20 GB 卡实测（tail 12、spec 7）：0 ctx tg256 **65.1**、30k prefill **1,863 t/s** / decode **57.9**、500K prefill **1,800 t/s**（TTFT 277 s）/ decode **35.2**；把 `RADIANCE_CPU_TAIL` 关掉后为 44.7 / 32.6 / 18.6。chunk 4096 需要同时设 `checkpoint-interval: 4096`（否则被默认 2048 卡住）；512K 是 chunk 4096 能过 QSA score plane 上限（chunk × ctx/4 ≤ 2 GiB）的最大窗口。
+
 实测（7900 XT，llama-benchy 0.4.0，冷请求、单并发）：
 
 | 上下文 | prefill | decode | 显存 |

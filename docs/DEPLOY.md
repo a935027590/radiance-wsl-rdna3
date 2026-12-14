@@ -50,10 +50,11 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | MX2.8 + DFlash2 | **16 GB** | `davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2` | 35.3 GiB |
 | Swift MX3.2 + DFlash2 | **20 GB** | `davetha/Swift-Qwen4-35B-A3B-Radiance-MX3.2-DFlash2` | 36.9 GiB |
 | IQ4R-V4 + DFlash2 | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4-DFlash2-MultilingualFix` | 39.9 GiB |
+| IQ8R-V4 + DFlash2 | 24 GB 显存 + 64 GB 内存 | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` | 54.2 GiB |
 | IQ3R-V4（MTP） | 20 GB | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | 36.7 GiB |
 | IQ4R-V4（MTP） | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | 39.8 GiB |
 
-> 前四行带 DFlash2 草稿头，需要补丁 0008；后两行是容器自带的 MTP 头，不依赖那个 kernel，兼容性最好。
+> 前五行带 DFlash2 草稿头，需要补丁 0008；后两行是容器自带的 MTP 头，不依赖那个 kernel，兼容性最好。
 > MX2.8 和 Swift MX3.2 是按显存特调的（分别为 16 GB / 20 GB），显存够也不用改配置。
 > 两个 `Swift-` 容器量化的是 `ukisai/Swift-Qwen4-35B-A3B` 基座，不是原版模型。
 > 除默认的 df2 之外，其余容器要手动下载后改配置里的 `model:` 与模型名。
@@ -308,10 +309,11 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | MX2.8 + DFlash2 | **16 GB** | `davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2` | 35.3 GiB |
 | Swift MX3.2 + DFlash2 | **20 GB** | `davetha/Swift-Qwen4-35B-A3B-Radiance-MX3.2-DFlash2` | 36.9 GiB |
 | IQ4R-V4 + DFlash2 | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4-DFlash2-MultilingualFix` | 39.9 GiB |
+| IQ8R-V4 + DFlash2 | 24 GB VRAM + 64 GB RAM | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` | 54.2 GiB |
 | IQ3R-V4 (MTP) | 20 GB | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | 36.7 GiB |
 | IQ4R-V4 (MTP) | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | 39.8 GiB |
 
-> The first four carry the DFlash2 drafter and need patch 0008; the last two use the container's own MTP head,
+> The first five carry the DFlash2 drafter and need patch 0008; the last two use the container's own MTP head,
 > so they do not depend on that kernel and are the safer choice. MX2.8 and Swift MX3.2 are tuned for 16 GB and
 > 20 GB respectively. Both `Swift-` containers quantise `ukisai/Swift-Qwen4-35B-A3B`, a different base model.
 > Everything except the default df2 has to be downloaded and wired into `model:` by hand.

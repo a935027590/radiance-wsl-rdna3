@@ -161,15 +161,15 @@ models:
 
 `RADIANCE_CPU_TAIL=1` 打开，让 CPU 直接计算 host pool 里的专家，省掉 PCIe 搬运。只对**旋转 int8 专家**（IQ8R 这类）生效，trellis 的 IQ3R 不适用。要求 x86 主机有 AVX-512 F/BW/VNNI 或 AVX2+FMA+AVX-VNNI，不满足时启动打一行日志并保持关闭。**单卡 tp 1 必须先打补丁 0009**，否则 512 宽的专家过不了准入、tail 不接管。
 
-IQ8R + 512K 窗口 + chunk 4096（`configs/swift-iq8r-512k-c4096.yaml`），20 GB 卡实测：
+IQ8R + 512K 窗口 + chunk 4096（`configs/swift-iq8r-512k-c4096.yaml`），20 GB 卡实测，llama-benchy 口径（`pp512`/`tg256`，`--no-cache`，depth 0 和 30k 各 3 runs、500k 1 run）：
 
 | 场景 | CPU-tail 开 | CPU-tail 关 |
 |---|---:|---:|
-| 0 ctx tg256 | **65.1 t/s** | 44.7 t/s |
-| 30k prefill | **1,863 t/s** | ~1,434 t/s |
-| 30k decode | **57.9 t/s** | 32.6 t/s |
-| 500K prefill | **1,800 t/s**（TTFT 277 s） | 1,603 t/s（TTFT 311 s） |
-| 500K decode | **35.2 t/s** | 18.6 t/s |
+| 0 ctx tg256 | **69.8 t/s** | 51.8 t/s |
+| 30k prefill | **1,717 t/s** | 1,653 t/s |
+| 30k decode | **59.3 t/s** | 40.6 t/s |
+| 500K prefill | **1,631 t/s** | 1,497 t/s |
+| 500K decode | **54.1 t/s** | 30.8 t/s |
 
 chunk 4096 需要同时设 `checkpoint-interval: 4096`（否则被默认 2048 卡住）；512K 是 chunk 4096 能过 QSA score plane 上限（chunk × ctx/4 ≤ 2 GiB）的最大窗口。
 
@@ -376,15 +376,15 @@ Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit
 
 `RADIANCE_CPU_TAIL=1` turns it on: the CPU computes the experts that sit in the host pool instead of moving them over PCIe. It applies to **rotated int8 experts** (the IQ8R kind) only — trellis (IQ3R) is not eligible. The host must have AVX-512 F/BW/VNNI or AVX2+FMA+AVX-VNNI; otherwise the tail logs one line at start and stays off. On a single rank (tp 1) it also needs **patch 0009**, without which the 512-wide experts fail the admission and the tail takes nothing.
 
-IQ8R + 512K window + chunk 4096 (`configs/swift-iq8r-512k-c4096.yaml`), measured on a 20 GB card:
+IQ8R + 512K window + chunk 4096 (`configs/swift-iq8r-512k-c4096.yaml`), measured on a 20 GB card with llama-benchy (`pp512`/`tg256`, `--no-cache`, depth 0 and 30k with 3 runs, 500k with 1 run):
 
 | case | CPU-tail on | CPU-tail off |
 |---|---:|---:|
-| 0-ctx tg256 | **65.1 t/s** | 44.7 t/s |
-| 30k prefill | **1,863 t/s** | ~1,434 t/s |
-| 30k decode | **57.9 t/s** | 32.6 t/s |
-| 500K prefill | **1,800 t/s** (TTFT 277 s) | 1,603 t/s (TTFT 311 s) |
-| 500K decode | **35.2 t/s** | 18.6 t/s |
+| 0-ctx tg256 | **69.8 t/s** | 51.8 t/s |
+| 30k prefill | **1,717 t/s** | 1,653 t/s |
+| 30k decode | **59.3 t/s** | 40.6 t/s |
+| 500K prefill | **1,631 t/s** | 1,497 t/s |
+| 500K decode | **54.1 t/s** | 30.8 t/s |
 
 Chunk 4096 also needs `checkpoint-interval: 4096` (otherwise the default 2048 caps it); 512K is the largest window chunk 4096 can pass the QSA score plane limit (chunk × ctx/4 ≤ 2 GiB) with.
 

@@ -50,7 +50,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | MX2.8 + DFlash2 | **16 GB** | `davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2` | 35.3 GiB |
 | Swift MX3.2 + DFlash2 | **20 GB** | `davetha/Swift-Qwen4-35B-A3B-Radiance-MX3.2-DFlash2` | 36.9 GiB |
 | IQ4R-V4 + DFlash2 | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4-DFlash2-MultilingualFix` | 39.9 GiB |
-| IQ8R-V4 + DFlash2 | 24 GB 显存 + 64 GB 内存 | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` | 54.2 GiB |
+| IQ8R-V4 + DFlash2（可开CPU Tail） | 24 GB 显存 + 64 GB 内存 | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` | 54.2 GiB |
 | IQ3R-V4（MTP） | 20 GB | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | 36.7 GiB |
 | IQ4R-V4（MTP） | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | 39.8 GiB |
 
@@ -309,7 +309,7 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | MX2.8 + DFlash2 | **16 GB** | `davetha/Qwen4-35B-A3B-Radiance-MX2.8-DFlash2` | 35.3 GiB |
 | Swift MX3.2 + DFlash2 | **20 GB** | `davetha/Swift-Qwen4-35B-A3B-Radiance-MX3.2-DFlash2` | 36.9 GiB |
 | IQ4R-V4 + DFlash2 | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4-DFlash2-MultilingualFix` | 39.9 GiB |
-| IQ8R-V4 + DFlash2 | 24 GB VRAM + 64 GB RAM | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` | 54.2 GiB |
+| IQ8R-V4 + DFlash2 (CPU Tail capable) | 24 GB VRAM + 64 GB RAM | `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` | 54.2 GiB |
 | IQ3R-V4 (MTP) | 20 GB | `rkcth/Qwen4-35B-A3B-Radiance-IQ3R-v4` | 36.7 GiB |
 | IQ4R-V4 (MTP) | 24 GB | `davetha/Qwen4-35B-A3B-Radiance-IQ4R-V4` | 39.8 GiB |
 

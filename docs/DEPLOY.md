@@ -77,6 +77,8 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 | 0006 | `core/runtime/issue.cpp` | 调试用，默认零开销 |
 | 0007 | `core/place/planner.cpp` | 配置相关；只用 `ngram-placement: disk` 才需要 |
 | 0008 | `libr3d/r3dh_attn_window.hip`、`r3d_rows.cpp`、`r3d_plugin.h` | 用 DFlash2 草稿头才需要；补 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 |
+| 0009 | `core/runtime/cputail.h` | `kCtFbFf` 384→512；单卡 tp 1 的 512 宽专家才进得了 CPU-tail 准入（只影响 `RADIANCE_CPU_TAIL=1`；不改则 tail 报 `armed` 但一层都不接管、无日志） |
+| 0010 | `core/runtime/issue.cpp`、`core/device/aql.cpp` | 调试用，默认零开销：8192 条派发环形缓冲（无同步），stuck-exit 前 dump，抓异步挂死 |
 | 源码 A | `libr3d/r3d_rows.cpp` | 必需；无 `/sys/class/kfd` 时认 `/dev/dxg`，否则插件拒绝加载 |
 | 源码 B | `core/place/planner.cpp` | 兜底；host-only 且不可映射的权重进 host pool |
 
@@ -313,6 +315,8 @@ Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `
 | 0006 | `core/runtime/issue.cpp` | Debug trace, zero cost by default |
 | 0007 | `core/place/planner.cpp` | Only needed with `ngram-placement: disk` |
 | 0008 | `libr3d/r3dh_attn_window.hip`, `r3d_rows.cpp`, `r3d_plugin.h` | Only needed for the DFlash2 drafter: head_dim 128 / gqa 8 / int8-cache windowed attention |
+| 0009 | `core/runtime/cputail.h` | `kCtFbFf` 384→512: lets tp 1's 512-wide experts pass the CPU-tail admission (only affects `RADIANCE_CPU_TAIL=1`; without it the tail reports `armed` yet takes nothing, with no log) |
+| 0010 | `core/runtime/issue.cpp`, `core/device/aql.cpp` | Debug, zero cost by default: 8192-slot dispatch ring (no synchronisation), dumped on the stuck-exit path |
 | Source A | `libr3d/r3d_rows.cpp` | Required: accept the machine through `/dev/dxg` when there is no `/sys/class/kfd` |
 | Source B | `core/place/planner.cpp` | Fallback: host-only, non-mappable weights pinned in the host pool |
 

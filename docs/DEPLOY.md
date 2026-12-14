@@ -158,6 +158,24 @@ models:
 1. 不用重启缓存（或改用流式 KV）时，把 `prefix-cache-mib` 与 `prefix-cache-save` 两行删掉。
 2. 前缀缓存实测（32k 对话）：退出 `saved 1.20 GiB in 1.6 s`；重启 `loaded in 0.4 s`；同 prompt `ttft 8.55s → 1.31s`。
 
+### CPU-tail（可选）
+
+`RADIANCE_CPU_TAIL=1` 打开，让 CPU 直接计算 host pool 里的专家，省掉 PCIe 搬运。只对**旋转 int8 专家**（IQ8R 这类）生效，trellis 的 IQ3R 不适用。要求 x86 主机有 AVX-512 F/BW/VNNI 或 AVX2+FMA+AVX-VNNI，不满足时启动打一行日志并保持关闭。**单卡 tp 1 必须先打补丁 0009**，否则 512 宽的专家过不了准入、tail 不接管。
+
+| 环境变量 | 默认 | 作用 |
+|---|---|---|
+| `RADIANCE_CPU_TAIL` | off | `1` 打开 |
+| `RADIANCE_CPU_TAIL_THREADS` | 7 | 每个 rank 的 worker 数；7950X 上实测 12–24 持平（比 7 快约 11%），≥31 掉到 10 t/s 以下 |
+| `RADIANCE_CPU_TAIL_CPU0` | rank 的 CCD 顶核 | 第一个绑定的 CPU；rank r 用 `CPU0 + r*threads` |
+| `RADIANCE_CPU_TAIL_CORES` | — | Intel 混合核：`p` 绑大核（默认 E 核） |
+| `RADIANCE_CPU_TAIL_MAX` | all | 每层最多几个 CPU 任务 |
+| `RADIANCE_CPU_TAIL_CHECK` | off | 卡上也算一遍并逐值对比（调试用，慢） |
+| `RADIANCE_CPU_TAIL_WATCHDOG_MS` | 2000 | 等 merge 的时限，超时改由卡上重算 |
+| `RADIANCE_CPU_TAIL_MAX_TIMEOUTS` | 3 | 超时几次后 tail 自动关闭 |
+| `RADIANCE_CPU_TAIL_IDLE_MS` | 50 | worker 空闲多久后休眠 |
+| `RADIANCE_CPU_TAIL_ISA` | auto | `avx2` / `avx512` 强制 ISA |
+| `RADIANCE_CPU_TAIL_TEST_STALL` / `_AFTER` | off | 在指定层制造一次停摆，验证 watchdog 路径 |
+
 ### 4 启停
 
 ```bash
@@ -341,6 +359,24 @@ Measured (7900 XT, llama-benchy 0.4.0, cold requests, concurrency 1):
 Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; chunk size pairs with `checkpoint-interval` and `max-model-len` (4096 needs `checkpoint-interval: 4096` and a ≤512K window; 8192 needs interval 8192 and ≤256K; 1M stays at 2048 — QSA plane limit; `prefill-span: 2` allows 4096 at 1M at an arena cost); `num-speculative-tokens: 3` for short context, `7` is fine on long context (only 1/3/7 are legal; 2 fails to start); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
 
 Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit, load `0.4 s` on the next start, then `ttft 8.55s → 1.31s` for the same prompt.
+
+### CPU-tail (optional)
+
+`RADIANCE_CPU_TAIL=1` turns it on: the CPU computes the experts that sit in the host pool instead of moving them over PCIe. It applies to **rotated int8 experts** (the IQ8R kind) only — trellis (IQ3R) is not eligible. The host must have AVX-512 F/BW/VNNI or AVX2+FMA+AVX-VNNI; otherwise the tail logs one line at start and stays off. On a single rank (tp 1) it also needs **patch 0009**, without which the 512-wide experts fail the admission and the tail takes nothing.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `RADIANCE_CPU_TAIL` | off | `1` turns it on |
+| `RADIANCE_CPU_TAIL_THREADS` | 7 | workers per rank; on the 7950X 12–24 are flat (about 11% over 7), ≥31 drops below 10 t/s |
+| `RADIANCE_CPU_TAIL_CPU0` | top core of the rank's CCD | first CPU to pin to; rank r uses `CPU0 + r*threads` |
+| `RADIANCE_CPU_TAIL_CORES` | — | hybrid Intel: `p` pins to the P-cores (E-cores by default) |
+| `RADIANCE_CPU_TAIL_MAX` | all | CPU jobs per layer at most |
+| `RADIANCE_CPU_TAIL_CHECK` | off | the card computes too and the merge compares by value (debug, slow) |
+| `RADIANCE_CPU_TAIL_WATCHDOG_MS` | 2000 | merge wait before the card recomputes |
+| `RADIANCE_CPU_TAIL_MAX_TIMEOUTS` | 3 | events before the tail switches off |
+| `RADIANCE_CPU_TAIL_IDLE_MS` | 50 | idle time before the workers sleep |
+| `RADIANCE_CPU_TAIL_ISA` | auto | `avx2` / `avx512` forces the ISA |
+| `RADIANCE_CPU_TAIL_TEST_STALL` / `_AFTER` | off | stalls the workers once at that layer to prove the watchdog path |
 
 ### 4 Start and stop
 

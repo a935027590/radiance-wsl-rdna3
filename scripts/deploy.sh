@@ -13,6 +13,7 @@
 #   RAD_GPU      GPU 架构       默认 gfx1100
 #   ROCM         ROCm 根        默认 /opt/rocm
 #   JOBS         并行数         默认 nproc
+#   RAD_DEBUG    1 = 安装两个调试补丁 0006 / 0010（默认跳过）
 set -uo pipefail
 
 RAD_SRC=${RAD_SRC:-/opt/radiance29}
@@ -30,8 +31,10 @@ skip() { printf '   \033[36mskip\033[0m %s\n' "$*"; }
 warn() { printf '   \033[33mwarn\033[0m %s\n' "$*"; }
 die()  { printf '   \033[31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 
-# 全部 8 个补丁；0002 的 device.h/engine.cpp 两个 hunk 要手工补（由 apply_edits 做）
-PATCHES="0001 0002 0003 0004 0005 0006 0007 0008"
+# 默认 7 个补丁（0001–0005、0007–0009）；0002 的 device.h/engine.cpp 两个 hunk 要手工补（由 apply_edits 做）。
+# 0006（RADIANCE_TRACE_ISSUE 派发追踪）与 0010（8192 条派发环）是调试用，默认跳过；需要时 RAD_DEBUG=1。
+PATCHES="0001 0002 0003 0004 0005 0007 0008 0009"
+[ "${RAD_DEBUG:-0}" = "1" ] && PATCHES="$PATCHES 0006 0010"
 DXG_MARK='if (g.dxg) g.dev[(size_t)i].host_kargs = true;'
 
 need_src() {
@@ -267,6 +270,7 @@ check_all() {
     chk core/engine.cpp        'aql_preload_modules()'   "D. engine.cpp: 预加载调用 + 守卫"
     chk libr3d/r3d_rows.cpp    'hc_write_read_bf16'      "0005: hc_write_read_bf16"
     chk core/place/planner.cpp 'ngram_to_disk'           "0007: ngram 落盘"
+    chk core/runtime/cputail.h 'kCtFbFf   = 512'         "0009: CPU-tail tile 512"
     left=$(find "$RAD_SRC" -name '*.rej' | wc -l)
     [ "$left" -eq 0 ] && ok "无残留 .rej" || warn "还有 $left 个 .rej，需人工看"
     return $rc

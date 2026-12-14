@@ -9,13 +9,11 @@ CPU-tail 版本：单卡 tp 1 的 512 宽专家终于能进 CPU-tail 的准入�
 
   | 场景 | tail 关 | tail 开 | 变化 |
   |---|---:|---:|---:|
-  | 1M，30k decode | 29.6 | 41.3 | +38% |
-  | 1M，500K decode | 15.7 | 25.1 | +60% |
   | 512K/4096，0 ctx tg256 | 51.8 | 69.8 | +35% |
   | 512K/4096，30k decode | 40.6 | 59.3 | +46% |
   | 512K/4096，500K decode | 30.8 | 54.1 | +76% |
 
-  （512K/4096 行为 llama-benchy 口径：`pp512`/`tg256`，depth 0/30k ×3、500k ×1，`--no-cache`；1M 行为 bench30 口径。）
+  （llama-benchy 口径：`pp512`/`tg256`，depth 0/30k ×3、500k ×1，`--no-cache`。）
 
 - IQ8R 容器仓库（CPU-tail必须搭配int8量化容器）：`davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2`（58,201,735,168 B；sha256 `4de8b25e…2cbe5e`），解压到 `/opt/models/swift-qwen4-35b-a3b-iq8r-v4-df2.rad`。
 - **补丁 0010**：8192 条派发环形缓冲（无同步），stuck-exit 前 dump。**默认不装**，`RAD_DEBUG=1` 才打。
@@ -37,13 +35,11 @@ admission (patch 0009), lifting high-context decode by 60-90%; an IQ8R configura
 
   | case | tail off | tail on | change |
   |---|---:|---:|---:|
-  | 1M, 30k decode | 29.6 | 41.3 | +38% |
-  | 1M, 500K decode | 15.7 | 25.1 | +60% |
   | 512K/4096, 0-ctx tg256 | 51.8 | 69.8 | +35% |
   | 512K/4096, 30k decode | 40.6 | 59.3 | +46% |
   | 512K/4096, 500K decode | 30.8 | 54.1 | +76% |
 
-  (The 512K/4096 rows are llama-benchy: `pp512`/`tg256`, depth 0/30k ×3, 500k ×1, `--no-cache`; the 1M rows are bench30.)
+  (llama-benchy: `pp512`/`tg256`, depth 0/30k ×3, 500k ×1, `--no-cache`.)
 
 - IQ8R container repository (CPU-tail requires an int8-quantized container):
   `davetha/Swift-Qwen4-35B-A3B-Radiance-IQ8R-V4-DFlash2` (58,201,735,168 B; sha256 `4de8b25e…2cbe5e`),

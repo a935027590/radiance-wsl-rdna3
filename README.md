@@ -14,16 +14,16 @@
 
 ### 实测（RX 7900 XT 20 GB，[llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0，单并发）
 
-| 指标 | **Radiance + IQ3R-V4（DFlash2）** | Strata（UD-IQ4_XS） |
-|---|---:|---:|
-| 首字 TTFT（空上下文） | **0.14 s** | 0.96 s |
-| decode 256（空上下文） | **160.8 t/s** | 101.8 t/s |
-| prefill（30k 上下文） | **5,088 t/s** | 1,333 t/s |
-| decode 256（30k 上下文） | **142.5 t/s** | 106.8 t/s |
-| prefill（500k 上下文） | **3,642 t/s** | 1,237 t/s |
-| decode 256（500k 上下文） | **105.7 t/s** | 72.5 t/s |
+| 指标 | **Radiance + IQ3R-V4（DFlash2）** | **Radiance + IQ8R-V4 + CPU-tail** | Strata（UD-IQ4_XS） |
+|---|---:|---:|---:|
+| 首字 TTFT（空上下文） | **0.14 s** | 0.68 s | 0.96 s |
+| decode 256（空上下文） | **160.8 t/s** | 65.1 t/s | 101.8 t/s |
+| prefill（30k 上下文） | **5,088 t/s** | 1,863 t/s | 1,333 t/s |
+| decode 256（30k 上下文） | **142.5 t/s** | 57.9 t/s | 106.8 t/s |
+| prefill（500k 上下文） | **3,642 t/s** | 1,800 t/s | 1,237 t/s |
+| decode 256（500k 上下文） | **105.7 t/s** | 35.2 t/s | 72.5 t/s |
 
-prefill 快约 2.9–3.8 倍；decode 快 33–58%（DFlash2 草稿头）。Radiance 列是 2026-12-13 的 vision-ram 配置，Strata 列是 2026-12-12 批次，两者不是同一时段的测量。
+prefill 快约 2.9–3.8 倍；decode 快 33–58%（DFlash2 草稿头）。Radiance 列是 2026-12-13 的 vision-ram 配置，Strata 列是 2026-12-12 批次，两者不是同一时段的测量。IQ8R 列（2026-12-14）是 512K 窗口 + chunk 4096 + `RADIANCE_CPU_TAIL_THREADS=12`；空上下文两行同 llama-benchy 口径（ttfr / tg256），30k/500k 为 3 个冷 prompt 的均值（decode 是 64 token 口径，非 256）。
 
 **模型**：用带 DFlash2 草稿头的 IQ3R-V4 容器；下载地址见 [`docs/DEPLOY.md`](docs/DEPLOY.md) §1。
 
@@ -81,16 +81,16 @@ Run [Radiance](https://codeberg.org/StillDeadcode/radiance) (OpenAI-compatible) 
 
 ### Measured (RX 7900 XT 20 GB, [llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0, concurrency 1)
 
-| Metric | **Radiance + IQ3R-V4 (DFlash2)** | Strata (UD-IQ4_XS) |
-|---|---:|---:|
-| Time to first token (empty context) | **0.14 s** | 0.96 s |
-| decode 256 (empty context) | **160.8 t/s** | 101.8 t/s |
-| prefill (30k context) | **5,088 t/s** | 1,333 t/s |
-| decode 256 (30k context) | **142.5 t/s** | 106.8 t/s |
-| prefill (500k context) | **3,642 t/s** | 1,237 t/s |
-| decode 256 (500k context) | **105.7 t/s** | 72.5 t/s |
+| Metric | **Radiance + IQ3R-V4 (DFlash2)** | **Radiance + IQ8R-V4 + CPU-tail** | Strata (UD-IQ4_XS) |
+|---|---:|---:|---:|
+| Time to first token (empty context) | **0.14 s** | 0.68 s | 0.96 s |
+| decode 256 (empty context) | **160.8 t/s** | 65.1 t/s | 101.8 t/s |
+| prefill (30k context) | **5,088 t/s** | 1,863 t/s | 1,333 t/s |
+| decode 256 (30k context) | **142.5 t/s** | 57.9 t/s | 106.8 t/s |
+| prefill (500k context) | **3,642 t/s** | 1,800 t/s | 1,237 t/s |
+| decode 256 (500k context) | **105.7 t/s** | 35.2 t/s | 72.5 t/s |
 
-Prefill is roughly 2.9-3.8x faster; decode is 33-58% faster (the DFlash2 drafter). The Radiance column is the 2026-12-13 vision-ram config; the Strata column is the 2026-12-12 batch, so the two are not from one session.
+Prefill is roughly 2.9-3.8x faster; decode is 33-58% faster (the DFlash2 drafter). The Radiance column is the 2026-12-13 vision-ram config; the Strata column is the 2026-12-12 batch, so the two are not from one session. The IQ8R column (2026-12-14) is the 512K window + chunk 4096 config with `RADIANCE_CPU_TAIL_THREADS=12`; the two empty-context rows use llama-benchy (ttfr / tg256), while the 30k/500k rows are means of 3 cold prompts (decode measured over 64 tokens, not 256).
 
 **Model**: the IQ3R-V4 container with the DFlash2 drafter; download links are in
 [`docs/DEPLOY.md`](docs/DEPLOY.md) section 1.

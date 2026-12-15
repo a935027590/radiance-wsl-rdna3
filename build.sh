@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh —— 一条命令：前置 + 源码 + 补丁 + 编译 + 安装起停脚本
+# build.sh —— 一条命令：前置（含 ROCr 空转修复 / WSLg 关闭）+ 源码 + 补丁 + 编译 + 安装起停脚本
 #
 #   ./build.sh                 # 全流程（默认 IQ3R）
 #   MODEL=iq4r ./build.sh      # 换 IQ4R

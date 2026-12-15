@@ -2,7 +2,7 @@
 # radiance-prepare.sh —— 一键准备 Radiance 的运行环境与文件
 #
 #   ./radiance-prepare.sh              # 全部：前置检查/安装 + 源码 + 补丁 + 模型
-#   ./radiance-prepare.sh prereqs      # 只做前置（WSL 检查、ROCm、librocdxg）
+#   ./radiance-prepare.sh prereqs      # 只做前置（WSL 检查、ROCm、librocdxg、ROCr 空转修复）
 #   ./radiance-prepare.sh fetch        # 只做源码 + 补丁 + 模型
 #
 # 环境变量（都有默认值）：
@@ -15,6 +15,9 @@
 #   VER          源码版本         v2.9.0
 #   ROCM_VER     ROCm 版本        7.2.4
 #   SKIP_PREREQS 1 = 跳过 ROCm/librocdxg 安装
+#   WSLG_FIX     0 = 不改 Windows 的 .wslconfig（默认自动加 guiApplications=false）
+#   ROCR_FIX     0 = 跳过 ROCr 空转 CPU 修复
+#   WSL_CONFIG   .wslconfig 路径（默认从 Windows 用户名推导）
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -37,9 +40,86 @@ skip() { printf '   \033[36mskip\033[0m %s\n' "$*"; }
 warn() { printf '   \033[33mwarn\033[0m %s\n' "$*"; }
 die()  { printf '   \033[31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 
+WSLG_PENDING=0
+
+fix_wslg() {
+    if [ "${WSLG_FIX:-1}" != "1" ]; then
+        skip "WSLg 显卡空闲占用（WSLG_FIX=0）"
+        return
+    fi
+    local cfg="${WSL_CONFIG:-}"
+    if [ -z "$cfg" ]; then
+        local winuser=""
+        winuser=$(cmd.exe /c echo %USERNAME% 2>/dev/null | tr -d '\r\n')
+        [ -n "$winuser" ] && cfg="/mnt/c/Users/$winuser/.wslconfig"
+        if [ ! -f "$cfg" ]; then
+            cfg=$(ls /mnt/c/Users/*/.wslconfig 2>/dev/null | head -1)
+        fi
+    fi
+    if [ -z "$cfg" ] || [ ! -f "$cfg" ]; then
+        warn "看不到 Windows 的 .wslconfig；手动在 [wsl2] 加 guiApplications=false，再 wsl --shutdown"
+        return
+    fi
+    if grep -qiE '^[[:space:]]*guiApplications[[:space:]]*=[[:space:]]*false' "$cfg"; then
+        ok ".wslconfig: guiApplications=false（$cfg）"
+        return
+    fi
+    [ -f "$cfg.bak-before-nogui" ] || cp -p "$cfg" "$cfg.bak-before-nogui"
+    if ! command -v python3 >/dev/null 2>&1; then
+        warn "缺 python3，未改 $cfg；手动在 [wsl2] 加 guiApplications=false"
+        return
+    fi
+    python3 - "$cfg" <<'PY'
+import sys
+
+p = sys.argv[1]
+raw = open(p, 'rb').read()
+bom = raw.startswith(b'\xef\xbb\xbf')
+text = raw.decode('utf-8-sig' if bom else 'utf-8')
+nl = '\r\n' if '\r\n' in text else '\n'
+out = []
+inserted = False
+in_wsl2 = False
+has_wsl2 = False
+for line in text.splitlines(keepends=True):
+    body = line.rstrip('\r\n')
+    bare = body.strip()
+    if bare.startswith('[') and bare.endswith(']'):
+        if in_wsl2 and not inserted:
+            out.append('guiApplications=false' + nl)
+            inserted = True
+        in_wsl2 = bare.lower() == '[wsl2]'
+        has_wsl2 = has_wsl2 or in_wsl2
+        out.append(line)
+        continue
+    if bare.lower().startswith('guiapplications') and '=' in bare:
+        if not inserted:
+            out.append('guiApplications=false' + nl)
+            inserted = True
+        continue
+    out.append(line)
+if not inserted:
+    if out and not out[-1].endswith(('\n', '\r')):
+        out.append(nl)
+    if not has_wsl2:
+        out.append('[wsl2]' + nl)
+    out.append('guiApplications=false' + nl)
+with open(p, 'wb') as f:
+    if bom:
+        f.write(b'\xef\xbb\xbf')
+    f.write(''.join(out).encode('utf-8'))
+PY
+    if [ $? -ne 0 ]; then
+        warn "写 .wslconfig 失败：$cfg"
+        return
+    fi
+    WSLG_PENDING=1
+    ok ".wslconfig: 已写 guiApplications=false（$cfg）"
+}
+
 # ---------------------------------------------------------------- 前置
 prereqs() {
-    say "前置 1/3：WSL 与 DXG"
+    say "前置 1/4：WSL 与 DXG"
     if [ -e /dev/dxg ]; then
         ok "/dev/dxg 存在"
     else
@@ -51,8 +131,9 @@ prereqs() {
     else
         ok "无 /sys/class/kfd（纯 DXG，需要下面两处源码改动，deploy.sh 会做）"
     fi
+    fix_wslg
 
-    say "前置 2/3：ROCm $ROCM_VER"
+    say "前置 2/4：ROCm $ROCM_VER"
     if [ "$SKIP_PREREQS" = "1" ]; then
         skip "SKIP_PREREQS=1"
     elif [ -x /opt/rocm/bin/rocminfo ]; then
@@ -76,7 +157,7 @@ prereqs() {
         warn "rocminfo 没看到 gfx1100（驱动或 librocdxg 未就绪时会这样）"
     fi
 
-    say "前置 3/3：librocdxg（DXG 桥，rocdxg-roct）"
+    say "前置 3/4：librocdxg（DXG 桥，rocdxg-roct）"
     if [ "$SKIP_PREREQS" = "1" ]; then
         skip "SKIP_PREREQS=1"
     elif dpkg -s rocdxg-roct >/dev/null 2>&1; then
@@ -111,6 +192,10 @@ prereqs() {
             warn "它是 DXG 桥，缺了 rocminfo 看不到卡；不要用系统 libhsakmt 软链替代"
         fi
     fi
+
+    say "前置 4/4：ROCr 空转 CPU 修复（46558b7）"
+    SKIP_PREREQS="$SKIP_PREREQS" bash "$HERE/rocr-backport.sh" \
+        || warn "ROCr 修复未应用（CPU 空闲仍会占两核；见上方输出）"
 }
 
 # ---------------------------------------------------------------- 源码 / 补丁
@@ -180,5 +265,6 @@ say "完成"
 echo "   源码   $RAD_SRC"
 echo "   补丁   $RAD_PATCHES"
 [ "$MODEL" != "none" ] && echo "   模型   $MODELS_DIR"
+[ "$WSLG_PENDING" = "1" ] && echo "   注意：Windows 的 .wslconfig 已更新，执行 wsl --shutdown 后生效"
 echo
 echo "   下一步：RAD_SRC=$RAD_SRC RAD_PATCHES=$RAD_PATCHES bash radiance-deploy.sh all"

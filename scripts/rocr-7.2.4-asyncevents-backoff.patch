@@ -1,0 +1,202 @@
+diff --git a/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/blit_shaders/CMakeLists.txt b/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/blit_shaders/CMakeLists.txt
+index 33f016f..ec259b3 100644
+--- a/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/blit_shaders/CMakeLists.txt
++++ b/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/blit_shaders/CMakeLists.txt
+@@ -44,9 +44,16 @@
+ # Minimum required version of CMake
+ cmake_minimum_required ( VERSION 3.7 )
+ 
+-# Find Clang package and LLVM package
+-find_package(Clang REQUIRED HINTS ${CMAKE_PREFIX_PATH}/llvm PATHS /opt/rocm/llvm )
+-find_package(LLVM REQUIRED HINTS ${CMAKE_PREFIX_PATH}/llvm PATHS /opt/rocm/llvm )
++# ROCm ships the LLVM binaries without CMake package configs. Register the
++# imported targets directly.
++if(NOT TARGET clang)
++  add_executable(clang IMPORTED GLOBAL)
++  set_target_properties(clang PROPERTIES IMPORTED_LOCATION "/opt/rocm-7.2.4/llvm/bin/clang")
++endif()
++if(NOT TARGET llvm-objcopy)
++  add_executable(llvm-objcopy IMPORTED GLOBAL)
++  set_target_properties(llvm-objcopy PROPERTIES IMPORTED_LOCATION "/opt/rocm-7.2.4/llvm/bin/llvm-objcopy")
++endif()
+ 
+ # Set the target devices
+ set (TARGET_DEVS "gfx900;gfx1010;gfx1030;gfx1100;gfx1200")
+@@ -56,8 +63,8 @@ set (POSTFIX "9;1010;10;11;12")
+ 
+ # If verbose output is enabled, print paths and target devices
+ if(${CMAKE_VERBOSE_MAKEFILE})
+-	get_property(clang_path TARGET clang PROPERTY LOCATION)
+-	get_property(objcopy_path TARGET llvm-objcopy PROPERTY LOCATION)
++	get_target_property(clang_path clang IMPORTED_LOCATION)
++	get_target_property(objcopy_path llvm-objcopy IMPORTED_LOCATION)
+ 	message("Using clang from: ${clang_path}")
+ 	message("Using llvm-objcopy from: ${objcopy_path}")
+ 	message("Blit Shaders assembled for: ${TARGET_DEVS}")
+@@ -174,5 +181,3 @@ build_kernels_for_devices("kCodeCopyAligned;kCodeCopyMisaligned;kCodeFill" "blit
+ generate_bytecodeStrm("amd_blit_shaders_v2")
+ 
+ 
+-
+-
+diff --git a/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/runtime.cpp b/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/runtime.cpp
+index 41b6f75..c905734 100644
+--- a/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/runtime.cpp
++++ b/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/runtime.cpp
+@@ -84,6 +84,7 @@
+ #include "core/inc/signal.h"
+ #include "core/util/memory.h"
+ #include "core/util/os.h"
++#include "core/util/poll_backoff.h"
+ #include "inc/hsa_ven_amd_aqlprofile.h"
+ 
+ #ifndef HSA_VERSION_MAJOR
+@@ -1842,6 +1843,14 @@ void Runtime::AsyncEventsLoop(void* _eventsInfo) {
+       bool finish = false;
+       bool polling = false;
+       bool init_age = true;
++      // Backport of upstream 46558b7 (ROCm/librocdxg#60): in the
++      // no-interrupt polling fallback (WSL2/DXG) nap between scans so the
++      // two idle AsyncEventsLoop threads do not burn two CPU cores. The nap
++      // starts at 20us and doubles up to the ceiling, and is re-initialized
++      // for every new wait batch below.
++      const int poll_nap_ceiling_us =
++          g_use_interrupt_wait ? kPollNapCeilingMixedUs : kPollNapCeilingUs;
++      int poll_nap_us = kPollNapFloorUs;
+ 
+       // Mark all signals with a waiting tag
+       // @note: Waiting tag must be marked before the signal state check on CPU to
+@@ -1894,6 +1903,9 @@ void Runtime::AsyncEventsLoop(void* _eventsInfo) {
+         if (interrupt_wait) {
+           WaitForInterrupt();
+           init_age = false;
++        } else if (polling && !finish) {
++          os::uSleep(poll_nap_us);
++          poll_nap_us = NextPollNapUs(poll_nap_us, poll_nap_ceiling_us);
+         }
+       }
+     }
+diff --git a/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/trap_handler/CMakeLists.txt b/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/trap_handler/CMakeLists.txt
+index ba2be8a..f2e94ef 100644
+--- a/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/trap_handler/CMakeLists.txt
++++ b/projects/rocr-runtime/runtime/hsa-runtime/core/runtime/trap_handler/CMakeLists.txt
+@@ -42,17 +42,24 @@
+ 
+ cmake_minimum_required ( VERSION 3.7 )
+ 
+-# Import target 'clang' and 'llvm-objcopy'
+-find_package(Clang REQUIRED HINTS ${CMAKE_PREFIX_PATH}/llvm PATHS /opt/rocm/llvm )
+-find_package(LLVM REQUIRED HINTS ${CMAKE_PREFIX_PATH}/llvm PATHS /opt/rocm/llvm )
++# ROCm ships the LLVM binaries without CMake package configs. Register the
++# imported targets directly.
++if(NOT TARGET clang)
++  add_executable(clang IMPORTED GLOBAL)
++  set_target_properties(clang PROPERTIES IMPORTED_LOCATION "/opt/rocm-7.2.4/llvm/bin/clang")
++endif()
++if(NOT TARGET llvm-objcopy)
++  add_executable(llvm-objcopy IMPORTED GLOBAL)
++  set_target_properties(llvm-objcopy PROPERTIES IMPORTED_LOCATION "/opt/rocm-7.2.4/llvm/bin/llvm-objcopy")
++endif()
+ 
+ set (TARGET_DEVS "gfx900;gfx942;gfx950;gfx1010;gfx1030;gfx1100;gfx1200")
+ set (POSTFIX "9;942;950;1010;10;11;12")
+ set (SOURCE_SUFFIX ";;;;;;_gfx12")
+ 
+ if(${CMAKE_VERBOSE_MAKEFILE})
+-  get_property(clang_path TARGET clang PROPERTY LOCATION)
+-  get_property(objcopy_path TARGET llvm-objcopy PROPERTY LOCATION)
++  get_target_property(clang_path clang IMPORTED_LOCATION)
++  get_target_property(objcopy_path llvm-objcopy IMPORTED_LOCATION)
+   message("Using clang from: ${clang_path}")
+   message("Using llvm-objcopy from: ${objcopy_path}")
+   message("Trap handlers assembled for: ${TARGET_DEVS}")
+diff --git a/projects/rocr-runtime/runtime/hsa-runtime/core/util/poll_backoff.h b/projects/rocr-runtime/runtime/hsa-runtime/core/util/poll_backoff.h
+new file mode 100644
+index 0000000..3311dce
+--- /dev/null
++++ b/projects/rocr-runtime/runtime/hsa-runtime/core/util/poll_backoff.h
+@@ -0,0 +1,56 @@
++////////////////////////////////////////////////////////////////////////////////
++//
++//
++// Copyright © Advanced Micro Devices, Inc., or its affiliates.
++// SPDX-License-Identifier: MIT
++//
++// Escalating backoff for userspace polling fallbacks.
++//
++// Some wait paths cannot sleep in the kernel (e.g. AsyncEventsLoop when the
++// thunk exposes no interrupt-backed signal events, as on the WSL/dxg thunk).
++// Those paths re-scan signal values in userspace and would otherwise burn a
++// full CPU core. To keep idle cost near zero without penalizing a wait that
++// completes quickly, the nap between scans starts at a small floor and doubles
++// up to a ceiling; callers reset to the floor whenever a wait makes progress so
++// the escalation only compounds within a single idle wait.
++
++#ifndef HSA_RUNTIME_CORE_UTIL_POLL_BACKOFF_H_
++#define HSA_RUNTIME_CORE_UTIL_POLL_BACKOFF_H_
++
++#include <algorithm>
++
++namespace rocr {
++namespace core {
++
++// Floor (microseconds) for the polling-fallback nap.
++inline constexpr int kPollNapFloorUs = 20;
++
++// Ceiling (microseconds) when the runtime has no interrupt-backed signal
++// events at all (g_use_interrupt_wait == false, e.g. the WSL/dxg thunk).
++// Every signal is polling-only, so the only cost of a long nap is observation
++// latency of the napping wait itself.
++inline constexpr int kPollNapCeilingUs = 2000;
++
++// Ceiling (microseconds) when interrupts are available globally but the wait
++// batch was forced into polling by a signal with no EopEvent (an IPC signal
++// or an internal DefaultSignal, e.g. gang copies). One such signal drags every
++// interrupt-backed signal on the shared async-events thread into this polling
++// scan, so the nap here bounds the added callback latency of unrelated
++// interrupt-backed handlers. Kept at the interrupt path's 200us active-poll
++// window (see AsyncEventsLoop) so that bound stays at the noise floor.
++inline constexpr int kPollNapCeilingMixedUs = 200;
++
++// Given the current nap duration, return the next one: double it, capped at
++// ceiling_us. Saturating at the ceiling is a fixed point, so repeated calls
++// converge to and stay at ceiling_us. The multiply is only evaluated when
++// current_us <= ceiling_us/2, so current_us*2 <= ceiling_us and can never
++// overflow even for a ceiling_us up to INT_MAX.
++constexpr int NextPollNapUs(int current_us, int ceiling_us = kPollNapCeilingUs) {
++  return (current_us > ceiling_us / 2) ? ceiling_us
++                                       : std::min(current_us * 2, ceiling_us);
++}
++
++}  // namespace core
++}  // namespace rocr
++
++#endif  // HSA_RUNTIME_CORE_UTIL_POLL_BACKOFF_H_
+diff --git a/projects/rocr-runtime/runtime/hsa-runtime/image/blit_src/CMakeLists.txt b/projects/rocr-runtime/runtime/hsa-runtime/image/blit_src/CMakeLists.txt
+index 93cb816..09c101c 100644
+--- a/projects/rocr-runtime/runtime/hsa-runtime/image/blit_src/CMakeLists.txt
++++ b/projects/rocr-runtime/runtime/hsa-runtime/image/blit_src/CMakeLists.txt
+@@ -42,8 +42,12 @@
+ 
+ cmake_minimum_required ( VERSION 3.7 )
+ 
+-# Import target 'clang'
+-find_package(Clang REQUIRED HINTS ${CMAKE_PREFIX_PATH}/llvm PATHS /opt/rocm/llvm )
++# ROCm ships the LLVM binaries without CMake package configs. Register the
++# imported targets directly.
++if(NOT TARGET clang)
++  add_executable(clang IMPORTED GLOBAL)
++  set_target_properties(clang PROPERTIES IMPORTED_LOCATION "/opt/rocm-7.2.4/llvm/bin/clang")
++endif()
+ 
+ # Determine the target devices if not specified
+ if (NOT DEFINED TARGET_DEVICES)
+@@ -55,7 +59,7 @@ endif()
+ set( TARGET_DEVICES ${TARGET_DEVICES} CACHE STRING "Build targets" FORCE )
+ 
+ if(${CMAKE_VERBOSE_MAKEFILE})
+-  get_property(clang_path TARGET clang PROPERTY LOCATION)
++  get_target_property(clang_path clang IMPORTED_LOCATION)
+   message("Using clang from: ${clang_path}")
+   message("Build Setting:")
+   message("  Target Devices*: ${TARGET_DEVICES}")

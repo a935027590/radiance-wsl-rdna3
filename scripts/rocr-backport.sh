@@ -8,7 +8,7 @@
 #   ROCM_VER     ROCm 版本             默认 7.2.4
 #   ROCR_SRC     rocm-systems 源码树    默认 /opt/rocr-src
 #   ROCR_BUILD   构建目录               默认 /opt/rocr-build
-#   ROCR_BACKUP  原库/补丁/重建脚本     默认 /opt/rocm-lib-backup
+#   ROCR_BACKUP  原库与已打补丁的库备份 默认 /opt/rocm-lib-backup
 #   ROCR_PATCH   补丁文件               默认 <脚本目录>/rocr-7.2.4-asyncevents-backoff.patch
 #   ROCR_FIX     0 = 跳过
 #   ROCR_CLONE_TIMEOUT  clone / sparse 单步超时（秒，默认 300）
@@ -99,7 +99,7 @@ if [ ! -f "$SRC/CMakeLists.txt" ]; then
     done
     if [ "$fetched" != 1 ]; then
         rm -rf "$ROCR_SRC"
-        die "ROCr 源码抓取失败（见 /tmp/rocr-clone.log）；离线时把 rocm-systems rocm-$ROCM_VER 的 projects/rocr-runtime 放到 $ROCR_SRC 后重跑"
+        die "ROCr 源码抓取失败（见 /tmp/rocr-clone.log）；离线时把 rocm-systems rocm-$ROCM_VER 的 projects/rocr-runtime 放到 $ROCR_SRC/projects/rocr-runtime 后重跑"
     fi
 fi
 

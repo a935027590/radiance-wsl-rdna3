@@ -19,6 +19,11 @@
 | 内存 | ≥32 GiB 可用（host pool 12 GiB） |
 | 显卡 | gfx1100 / 20 GB 起（7900 XT / XTX） |
 
+> **WSL 空闲占用两处修正**（不影响推理）：
+> - **CPU 占两核**：任一进程碰过 GPU 后，WSL 空闲时仍有两个线程各占 100%（32 线程机器任务管理器约 6%）。修法：把上游 `46558b7`（ROCm/librocdxg#60）backport 到 ROCm 7.2.4（`core/runtime/runtime.cpp` + 新增 `core/util/poll_backoff.h`），替换 `libhsa-runtime64.so.1.18.70204`，原库放 `/opt/rocm-lib-backup/`，再 `ldconfig`。
+> - **GPU 3D 常驻**：WSL 启动期间独显 3D 一直有占用。修法：`.wslconfig` 的 `[wsl2]` 加 `guiApplications=false`，再 `wsl --shutdown`（WSL 内 GUI 程序不显示窗口）。
+> - 本机落地：源码/构建/备份在 `/opt/rocr-src`、`/opt/rocr-build`、`/opt/rocm-lib-backup/`；`apt upgrade hsa-rocr` 后重跑 `rebuild-rocr-7.2.4.sh`。
+
 ### 1 文件准备
 
 ```bash
@@ -287,6 +292,11 @@ print(json.loads(urllib.request.urlopen(req, timeout=240).read())["choices"][0][
 | Disk | ≥150 GB (build 6.5 GB + model 37–40 GB + ROCm 5 GB) |
 | RAM | ≥32 GiB available (host pool 12 GiB) |
 | GPU | gfx1100 / 20 GB or more (7900 XT / XTX) |
+
+> **Two WSL idle fixes** (inference unaffected):
+> - **CPU: two cores** — after any process touches the GPU, idle WSL still has two threads at 100% (~6% in Task Manager on 32 threads). Fix: backport upstream `46558b7` (ROCm/librocdxg#60) to ROCm 7.2.4 (`core/runtime/runtime.cpp` + new `core/util/poll_backoff.h`), replace `libhsa-runtime64.so.1.18.70204`, keep the stock library in `/opt/rocm-lib-backup/`, then `ldconfig`.
+> - **GPU 3D: always on** — the discrete 3D engine stays busy while WSL runs. Fix: add `guiApplications=false` under `[wsl2]` in `.wslconfig`, then `wsl --shutdown` (Linux GUI apps will not show windows).
+> - Deployed here: source/build/backups in `/opt/rocr-src`, `/opt/rocr-build`, `/opt/rocm-lib-backup/`; after `apt upgrade hsa-rocr`, rerun `rebuild-rocr-7.2.4.sh`.
 
 ### 1 Files
 

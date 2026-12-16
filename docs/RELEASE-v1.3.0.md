@@ -16,8 +16,9 @@ WSL 空闲占用的两个修复（ROCm HSA、WSLg），以及带图片长会话�
   - 实测（WSL，`qwen4-mx32-df2`，约 480k token、带历史图片）：TTFT 约 **61–64 s → 1.6–1.8 s**，
     热请求的 `encode_items` 不再增长。同一补丁也在 Windows 原生 Brilliance 2.9.0 上验证过
     （第二个相同请求 `encode_items` 2 → 1）。
-- **`scripts/deploy.sh` / 补丁集**：默认补丁集加入 0011；`deploy.sh check` 与 `doctor.sh` 增加
-  0011 检查；0006 / 0010 仍只在 `RAD_DEBUG=1` 时安装。
+- **`scripts/deploy.sh` / 补丁集**：默认补丁集移除已由上游 2.9.0 包含的 0005，并加入 0011；
+  `deploy.sh check` 与 `doctor.sh` 增加 0011 检查、移除 0005 检查；0006 / 0010 仍只在
+  `RAD_DEBUG=1` 时安装。
 - **ROCm HSA 修复（新增 `scripts/rocr-backport.sh`，`prepare.sh prereqs` 自动调用）**：
   任一进程碰过 GPU 后，WSL 空闲时有两个线程各占 100% CPU（32 线程机器任务管理器约 6%）。
   修法是把上游 `46558b7`（ROCm/librocdxg#60）backport 到 ROCm 7.2.4：`core/runtime/runtime.cpp`
@@ -49,8 +50,9 @@ Two WSL idle fixes (ROCm HSA and WSLg) plus the media re-encoding fix for image-
   - Measured on WSL (`qwen4-mx32-df2`, ~480k tokens, historical images): TTFT dropped from ~61-64 s to
     **1.6-1.8 s**, and `encode_items` stopped growing on warm requests. The same patch was also verified
     on native Windows Brilliance 2.9.0 (second identical request: `encode_items` 2 -> 1).
-- **`scripts/deploy.sh` / patch set**: the default patch set now includes 0011; `deploy.sh check` and
-  `doctor.sh` check it. 0006 / 0010 still require `RAD_DEBUG=1`.
+- **`scripts/deploy.sh` / patch set**: the default set now drops 0005 (already in upstream 2.9.0) and
+  includes 0011; `deploy.sh check` and `doctor.sh` check 0011 and no longer check 0005. 0006 / 0010
+  still require `RAD_DEBUG=1`.
 - **ROCr HSA fix (new `scripts/rocr-backport.sh`, called by `prepare.sh prereqs`)**: after any process
   touches the GPU, idle WSL keeps two threads at 100% CPU (~6% in Task Manager on 32 threads). The fix
   backports upstream `46558b7` (ROCm/librocdxg#60) to ROCm 7.2.4: `core/runtime/runtime.cpp` + new

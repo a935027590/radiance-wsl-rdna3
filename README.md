@@ -67,7 +67,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 |---|---|
 | `build.sh` / `run.sh` | 根目录入口：一条命令构建 / 起停服务（`-d`、`--stop`、`--stop-graceful`、`--probe`） |
 | `configs/` | `qwen4-iq3r-1m-df2.yaml`（IQ3R + DFlash2）；`swift-iq8r-512k-c4096.yaml`（IQ8R 512K 窗口 + chunk 4096，速度/上下文均衡档） |
-| `patches/` | 9 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
+| `patches/` | 8 个默认补丁（`0005` 已由上游 2.9.0 包含，不再安装），按序打；`deploy.sh` 会补上打不上的 hunk |
 | `scripts/` | `prepare.sh`、`deploy.sh`、`rocr-backport.sh`、`verify.sh`、`doctor.sh`、起停 4 件套 |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md)（部署，含图像识别附录）、[`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md)（故障排查） |
 
@@ -135,7 +135,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 |---|---|
 | `build.sh` / `run.sh` | Root entry points: one command to build / to serve (`-d`, `--stop`, `--stop-graceful`, `--probe`) |
 | `configs/` | `qwen4-iq3r-1m-df2.yaml` (IQ3R + DFlash2); `swift-iq8r-512k-c4096.yaml` (IQ8R, 512K window + 4096-token chunks — the speed/context sweet spot) |
-| `patches/` | 9 patches; hunks that no longer apply are filled in by `deploy.sh` |
+| `patches/` | 8 default patches (`0005` is already in upstream 2.9.0 and is no longer installed); hunks that no longer apply are filled in by `deploy.sh` |
 | `scripts/` | `prepare.sh`, `deploy.sh`, `rocr-backport.sh`, `verify.sh`, `doctor.sh`, four start/stop scripts |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md) (deployment, with a vision appendix), [`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md) |
 

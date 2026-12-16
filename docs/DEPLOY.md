@@ -40,7 +40,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 2 | **ROCm 7.2.4** | 脚本 `prereqs`（官方 apt 源） | 验证只认 `/opt/rocm/bin/rocminfo`；系统自带的 5.7 版 `libhsa-runtime64` 会抢先 |
 | 3 | **librocdxg**（`rocdxg-roct` 1.2.2） | 脚本自动下载（GitHub Releases，WSL 里不通就退回 `ghfast.top` 镜像，带 sha256 校验） | 离线时把 `rocdxg-roct_1.2.2_amd64.deb` 放进 `/opt/debs/`；**不要**用系统 `libhsakmt.so.1` 软链替代 |
 | 4 | 源码 v2.9.0 | 脚本 `fetch`（codeberg，约 80 MB） | 解压到 `/opt/radiance29` |
-| 5 | 补丁 ×9（默认 `0001–0005`、`0007–0009`、`0011`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做；0006 / 0010 走 `RAD_DEBUG=1` |
+| 5 | 补丁 ×8（默认 `0001–0004`、`0007–0009`、`0011`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做；0005 已由上游 2.9.0 包含，不再安装；0006 / 0010 走 `RAD_DEBUG=1` |
 | 6 | 模型容器 | 脚本 `fetch`（见下表） | 3R / 4R 二选一 |
 | 7 | `scripts/deploy.sh` | 仓库自带 | 幂等，可反复跑 |
 | 8 | 配置 | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | 换容器只改 `model` 一行 |
@@ -79,7 +79,7 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 | 0002 + 手工 | `aql.cpp`、`device.h`、`core/engine.cpp` | 预加载启动时执行；**不要设 `RADIANCE_NO_PRELOAD`**（设了会踩 TROUBLESHOOT #31） |
 | 0003 | `core/device/aql.cpp` | 必需；DXG 无 GPU 虚拟内存，池整体 carve |
 | 0004 | `core/server/http.cpp` | 必需；`SO_REUSEADDR`，否则重启撞 TIME_WAIT |
-| 0005 | `libr3d/r3d_rows.cpp` | 必需；补 `hc_write_read_bf16` 设备行 |
+| 0005 | `libr3d/r3d_rows.cpp` | 上游 2.9.0 已包含，**默认不装**（补丁文件保留供旧源码参考） |
 | 0006 | `core/runtime/issue.cpp` | 调试用，**默认不装**（`deploy.sh` 跳过，`RAD_DEBUG=1` 才打）：`RADIANCE_TRACE_ISSUE=1` 派发追踪；同步会隐藏异步竞态；已编译时零开销 |
 | 0007 | `core/place/planner.cpp` | 配置相关；只用 `ngram-placement: disk` 才需要 |
 | 0008 | `libr3d/r3dh_attn_window.hip`、`r3d_rows.cpp`、`r3d_plugin.h` | 用 DFlash2 草稿头才需要；补 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 |
@@ -319,7 +319,7 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | 2 | **ROCm 7.2.4** | `scripts/prepare.sh prereqs` (official apt repo) | Verify with `/opt/rocm/bin/rocminfo` only; the distro's 5.7 `libhsa-runtime64` shadows it |
 | 3 | **librocdxg** (`rocdxg-roct` 1.2.2) | Downloaded automatically (GitHub Releases, falls back to the `ghfast.top` mirror, sha256 checked) | Offline: drop `rocdxg-roct_1.2.2_amd64.deb` into `/opt/debs/`; never symlink the system `libhsakmt.so.1` |
 | 4 | Source v2.9.0 | `prepare.sh fetch` (codeberg, ~80 MB) | Extracted to `/opt/radiance29` |
-| 5 | 9 patches by default (`0001–0005`, `0007–0009`, `0011`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh`; 0006 / 0010 need `RAD_DEBUG=1` |
+| 5 | 8 patches by default (`0001–0004`, `0007–0009`, `0011`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh`; 0005 is already in upstream 2.9.0 and is not installed; 0006 / 0010 need `RAD_DEBUG=1` |
 | 6 | Model container | `prepare.sh fetch` | IQ3R or IQ4R |
 | 7 | `scripts/deploy.sh` | In this repo | Idempotent |
 | 8 | Config | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | another container: change the `model` line |
@@ -358,7 +358,7 @@ Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `
 | 0002 + manual hunks | `aql.cpp`, `device.h`, `core/engine.cpp` | Preload runs at start; do **not** set `RADIANCE_NO_PRELOAD` (TROUBLESHOOT #31) |
 | 0003 | `core/device/aql.cpp` | Required: no GPU virtual memory over DXG, pools carved whole |
 | 0004 | `core/server/http.cpp` | Required: `SO_REUSEADDR`, or a restart hits TIME_WAIT |
-| 0005 | `libr3d/r3d_rows.cpp` | Required: adds the `hc_write_read_bf16` device row |
+| 0005 | `libr3d/r3d_rows.cpp` | Already in upstream 2.9.0; **not installed by default** (the patch file is kept for older sources) |
 | 0006 | `core/runtime/issue.cpp` | Debug, **skipped by default** (`RAD_DEBUG=1` to apply): `RADIANCE_TRACE_ISSUE=1` dispatch trace; syncing hides async races; zero cost when compiled in |
 | 0007 | `core/place/planner.cpp` | Only needed with `ngram-placement: disk` |
 | 0008 | `libr3d/r3dh_attn_window.hip`, `r3d_rows.cpp`, `r3d_plugin.h` | Only needed for the DFlash2 drafter: head_dim 128 / gqa 8 / int8-cache windowed attention |

@@ -58,6 +58,7 @@ Look up the **first symptom** you see. Each row gives a command — do not guess
 | 25 | 视觉塔一加载就 OOM | 塔默认放显存（约 850 MiB） | 设 `vision-tower-placement: ram`，host pool 加 1 GiB |
 | 26 | `/v1/models` 里 `image: false` | `mm-max-patches: 0`（纯文本） | 设 `16384` 或 `auto`，重启 |
 | 27 | OCR 数字读错一位 | 量化模型的精度边界 | 提高分辨率、别用极小字号 |
+| 32 | 带历史图片的长会话 TTFT 仍约 60 s，`cache` 命中很高 | Radiance 2.9.0 每个请求都重编码全部媒体，prefix 命中不会跳过 encoder；WSL 的 pageable 回读放大耗时 | 打补丁 0011，确认 `prefix-cache-media-skip: true`；热请求 `/stats` 的 `encode_items` 应不再增长。`false` 可回到旧行为 |
 
 ### DSH 自启
 
@@ -127,6 +128,7 @@ curl -s 127.0.0.1:8000/v1/models         # 服务在跑吗、报什么模型和�
 | 25 | The tower OOMs on load | The tower sits in VRAM (~850 MiB) by default | `vision-tower-placement: ram`, add 1 GiB to the host pool |
 | 26 | `/v1/models` reports `image: false` | `mm-max-patches: 0` (text-only) | Set `16384` or `auto`, restart |
 | 27 | OCR misreads a digit | Quantization limit | Raise the resolution, avoid tiny fonts |
+| 32 | Image-heavy long-session TTFT stays around 60 s with a high `cache` hit | Radiance 2.9.0 re-encodes every media item each request; a prefix hit does not skip the encoder, and WSL's pageable readback makes it worse | Apply patch 0011 and keep `prefix-cache-media-skip: true`; `encode_items` in `/stats` should stop growing on warm requests. `false` restores the old behavior |
 
 ### DSH autostart
 

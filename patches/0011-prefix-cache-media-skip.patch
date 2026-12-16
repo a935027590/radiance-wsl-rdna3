@@ -1,0 +1,491 @@
+From: radiance-wsl-rdna3
+Subject: [PATCH] prefix cache: skip media encoding when the hit covers the rows
+
+A 2.9.0 request with media re-encodes every image on every turn, even when the
+prefix cache already covers the image's token rows. The encoder runs before
+admission, and Item::encoded is only set after it, so a prefix hit cannot save
+the work (the content keys in mm::Item were already designed to make this
+possible).
+
+Add a read-only prefix probe that also sees host-only entries, use it before
+queueing media to mark items whose rows are covered as encoded without running
+the encoder, and re-check coverage when admission finally gets its reuse: if
+the hit shrank (restore cut, adoption/window failure, capacity or eviction),
+clear those marks and encode normally. The switch is prefix-cache-media-skip
+(default true; false always encodes, for debugging).
+
+The encoder landing buffer is pinned (PinnedBytes) so the encoder's D2H
+readback uses the direct path instead of a pageable staging bounce.
+
+Measured on WSL (RX 7900 XT, qwen4-mx32-df2, image-heavy ~480k-token session):
+warm requests hit 2,048+ cached tokens; before the patch the encoder ran on
+each turn and TTFT was ~62 s, after the patch TTFT is ~1.6-1.8 s and
+encode_items stops growing on a warm request. On native Windows Brilliance
+2.9.0 the same before/after was confirmed (second request encode_items 2 -> 1).
+---
+--- a/core/rad_core.h
++++ b/core/rad_core.h
+@@ -1276,6 +1276,9 @@
+      * from (then unlinked) at the next start, so a restart keeps the cache. Empty is off. Nothing
+      * touches it while the server runs (PrefixCache::save). */
+     std::string prefix_cache_save;
++    /* Skip the media encoder for rows a prefix-cache hit already covers. On by default; false
++     * always runs the encoder, for debugging a media/prefix-cache interaction. */
++    bool prefix_cache_media_skip = true;
+ 
+     /* Disaggregated prefill (docs/DISAGG.md): two engines of one model on disjoint cards, one
+      * computing prompts and one generating, the computed prefix crossing in pinned host memory.
+--- a/core/config.cpp
++++ b/core/config.cpp
+@@ -1535,6 +1535,11 @@
+ 
+         opt_opt_i("--image-min-pixels", "N", "an image is resized to at least N pixels (default: the container's)",
+                 &Config::image_min_pixels, 1, INT64_MAX, "the container's"),
++        opt_bool("--prefix-cache-media-skip", "BOOL",
++                "true (default): a request whose media rows a prefix-cache hit\n"
++                "                                    already covers skips the encoder; false always encodes\n"
++                "                                    the media (for debugging)",
++                &Config::prefix_cache_media_skip, "true", "false"),
+         opt_opt_i("--image-max-pixels", "N", "and to at most N; one encoder pass (--mm-max-patches) still bounds it",
+                 &Config::image_max_pixels, 1, INT64_MAX, "the container's"),
+         opt_opt_i("--video-min-pixels", "N", "a video's sampled frames together resize to at least N pixels",
+--- a/core/mm/processor.h
++++ b/core/mm/processor.h
+@@ -386,6 +386,10 @@
+     bool encoded = false;
+     /* Handed to the engine's encoder queue and not yet encoded. Scheduler thread only. */
+     bool queued = false;
++    /* Set when a prefix-cache hit already covers every row of this item: the scheduler marks it
++     * encoded without running the tower, and embd stays empty. If an admission later needs rows
++     * this item would have encoded, the item is cleared back to unencoded and encoded then. */
++    bool prefix_covered = false;
+     /* Set when the owning request closes/cancels so in-flight or queued encoder passes drop it
+      * instead of burning GPU passes and head-of-line blocking live requests. */
+     std::atomic<bool> cancelled{false};
+--- a/core/sched/scheduler.h
++++ b/core/sched/scheduler.h
+@@ -160,6 +160,12 @@
+     /* That attempt's restore came back cut (SchedMetrics::prefix_restore_cuts, counted once the
+      * admission happens). */
+     bool     restore_cut = false;
++    /* A media item a prefix-cache hit already covers is marked encoded without encoding. If
++     * admission cannot reuse that hit after all (an adoption failure, a capacity rewrite, an
++     * eviction), the request falls back to encoding its media: media_no_skip stops the pre-check
++     * from trusting the next hit, and media_skip_checked records that the one pre-check has run. */
++    bool     media_no_skip = false;
++    bool     media_skip_checked = false;
+ 
+     /* --sched-policy throughput: the waiting queue's sort keys (Scheduler::score_waiting). `cost`
+      * is the prefill left after the cache, a restored token counted at a fraction of a computed
+@@ -928,7 +934,14 @@
+     /* Items a waiting request needs encoded, in the order its requests reached the queue's head;
+      * each at most once (Item::queued). mu_ held. */
+     std::vector<std::shared_ptr<mm::Item>> enc_want_;
+-    /* Are all of this request's items encoded? The ones that are not are queued for the encoder. */
++    /* The effective prefix length admission could reuse for this request now, with the same
++     * checkpoint, exact-grid, window and drafter-refill rules. Used before encoding to tell whether
++     * a media item's rows are already covered. 0 when nothing can be reused. */
++    int64_t media_prefix_reuse(const Request& r) const;
++    /* True when every media run of `it` ends at or before `reuse`. */
++    bool    media_item_covered(const Request& r, const mm::Item& it, int64_t reuse) const;
++    /* Are all of this request's items encoded? A prefix hit may mark the rows it covers as
++     * encoded without running the tower; the rest are queued, one Item::queued at a time. */
+     bool media_ready(SchedReq& s);
+ 
+     /* Set by shutdown(); add() refuses from then on. */
+--- a/core/sched/scheduler.cpp
++++ b/core/sched/scheduler.cpp
+@@ -761,6 +761,8 @@
+      * release and its restore would be cut. */
+     s.restore_waited = false;
+     s.restore_cut = false;
++    s.media_no_skip = false;
++    s.media_skip_checked = false;
+     s.req->state = ReqState::Waiting;
+ 
+     /* The step path appends to `output`, so its capacity is settled here, on the arrival thread.
+@@ -2408,6 +2410,38 @@
+         }
+     }
+ 
++    /* A media item marked encoded from a prefix hit has no embeddings, so the reuse admission
++     * finally got must cover every row it expands to. Any cut the hit took after the pre-check (a
++     * restore cut, an adoption or window-seed failure, a capacity rewrite) invalidates that; clear
++     * the covered marks, keep the hit for the retry, and let the encoder run. */
++    if (r.media) {
++        bool need_encoder = false;
++        for (const mm::Placed& p : r.media->items) {
++            const mm::Item& it = *p.item;
++            if (!it.encoded ||
++                (it.prefix_covered && !media_item_covered(r, it, r.n_computed))) {
++                need_encoder = true;
++                break;
++            }
++        }
++        if (need_encoder) {
++            if (r.n_computed > 0 || s.ckpt_src >= 0) undo_hit(s);
++            if (const int wrc = arm_rswa(); wrc < 0) return wrc;
++            if (cfg_.prefix_cache) pc_->hold(r);
++            s.media_no_skip = true;
++            s.media_skip_checked = true;
++            for (mm::Placed& p : r.media->items) {
++                mm::Item& it = *p.item;
++                if (it.prefix_covered) {
++                    it.encoded = false;
++                    it.prefix_covered = false;
++                    it.queued = false;
++                }
++            }
++            return kAdmitWait;
++        }
++    }
++
+     int64_t target = s.seq_len();
+     int64_t ckpt = -1;
+     int64_t want;
+@@ -3563,17 +3597,68 @@
+     return false;
+ }
+ 
++int64_t Scheduler::media_prefix_reuse(const Request& r) const {
++    if (!cfg_.prefix_cache || !pc_ || !kv_ || r.prompt.empty()) return 0;
++    /* Read-only lookup: the same capped hit admission would get, but without adopting blocks,
++     * restoring from the host tier, or advancing the cache's use clocks. */
++    HitCap cap;
++    const bool capped = refill_cap(r, &cap);
++    const CacheHit h = pc_->probe_cached(r, capped ? &cap : nullptr);
++    int64_t reuse = h.n_attn_tokens;
++    if (geo_.checkpoints() && h.n_linear_tokens < reuse) reuse = h.n_linear_tokens;
++    const int64_t last = (int64_t)r.prompt.size() - 1;
++    if (reuse > last) reuse = last;
++    if (reuse < 0) reuse = 0;
++    if (geo_.exact && reuse > 0 &&
++        !(geo_.checkpoints() && h.checkpoint_slot >= 0 && reuse == h.n_linear_tokens)) {
++        const int64_t g = geo_.grid_floor(reuse);
++        if (g < reuse) reuse = g;
++    }
++    if (reuse > 0 && has_linear_state_ && h.checkpoint_slot < 0) reuse = 0;
++    const bool win_hit = geo_.checkpoints() && kv_->has_window_snapshot() && reuse > 0 &&
++                         h.checkpoint_slot >= 0 && reuse == h.n_linear_tokens;
++    if (reuse > 0 && (hit_holes_trunk_ || (hit_needs_window_ && !win_hit))) reuse = 0;
++    return reuse;
++}
++
++bool Scheduler::media_item_covered(const Request& r, const mm::Item& it, int64_t reuse) const {
++    if (!r.media || reuse <= 0) return false;
++    bool found = false, any_positive = false;
++    for (const mm::RopeLayout::Run& run : r.media->rope.runs) {
++        if (run.item < 0 || (size_t)run.item >= r.media->items.size()) continue;
++        if (r.media->items[(size_t)run.item].item.get() != &it) continue;
++        found = true;
++        if (run.n > 0) any_positive = true;
++        if ((int64_t)run.tok < 0 || (int64_t)run.tok + (int64_t)run.n > reuse) return false;
++    }
++    return found && any_positive;
++}
++
+ bool Scheduler::media_ready(SchedReq& s) {
++    Request& r = *s.req;
+     bool ready = true;
+-    for (mm::Placed& p : s.req->media->items) {
++    const bool can_probe = !s.media_skip_checked && !s.media_no_skip &&
++                           cfg_.prefix_cache && cfg_.prefix_cache_media_skip &&
++                           pc_ && r.n_computed == 0;
++    int64_t reuse = -1;
++    for (mm::Placed& p : r.media->items) {
+         mm::Item& it = *p.item;
+         if (it.encoded) continue;
++        if (can_probe) {
++            if (reuse < 0) reuse = media_prefix_reuse(r);
++            if (reuse > 0 && media_item_covered(r, it, reuse)) {
++                it.encoded = true;
++                it.prefix_covered = true;
++                continue;
++            }
++        }
+         ready = false;
+         if (!it.queued) {
+             it.queued = true;
+             enc_want_.push_back(p.item);
+         }
+     }
++    if (can_probe) s.media_skip_checked = true;
+     return ready;
+ }
+ 
+--- a/core/sched/mem_iface.h
++++ b/core/sched/mem_iface.h
+@@ -223,7 +223,13 @@
+     virtual CacheHit probe(const Request& r, int64_t* off_device) const {
+         *off_device = 0;
+         return lookup(r, nullptr, nullptr);
+-    }    virtual const std::vector<int32_t>& cached_groups() const = 0;
++    }
++    /* Read-only, and unlike probe() it also sees entries whose VRAM copy has been given up to the
++     * host tier. Used before encoding to decide whether media rows are already covered. */
++    virtual CacheHit probe_cached(const Request& r, const HitCap* cap) const {
++        return lookup(r, nullptr, cap);
++    }
++    virtual const std::vector<int32_t>& cached_groups() const = 0;
+     /* The drafter's refill window (Scheduler::init): retention keeps a snapshot that deep below a
+      * session's tip, so a refill-capped hit has one to end on (PrefixCache::set_drafter_floor). */
+     virtual void set_drafter_floor(int64_t) {}
+@@ -600,6 +606,13 @@
+             ? (int64_t)m->restorable_from(r.prompt, mm_).size() * m->block_size() : 0;
+         return h;
+     }
++    CacheHit probe_cached(const Request& r, const HitCap* cap) const override {
++        media_keys(r, &mm_, salt_id);
++        /* Read-only, including host-only entries: restore() would bring them back before the
++         * admission's lookup(), so media coverage may count them. */
++        return m->probe_hit(r.prompt, mm_, cap, /*include_host=*/true);
++    }
++
+     /* Installed by the engine when the idle tiers are on; empty otherwise. */
+     std::function<RestoreResult(const Request&, bool whole_only)> restore_fn;
+     RestoreResult restore(const Request& r, bool whole_only) override {
+--- a/core/mem/prefix.h
++++ b/core/mem/prefix.h
+@@ -289,7 +289,8 @@
+      * lookup stats, or taking over session snapshots. */
+     CacheHit probe_hit(const std::vector<int32_t>& tokens,
+                        const std::vector<MMContentKey>& mm,
+-                       const HitCap* cap = nullptr) const;
++                       const HitCap* cap = nullptr,
++                       bool include_host = false) const;
+ 
+     /* Publish the whole entries a sequence just filled. `blocks[i]` is the block table of
+      * cached_groups()[i]. Takes a KV reference on every newly indexed block. */
+--- a/core/mem/prefix.cpp
++++ b/core/mem/prefix.cpp
+@@ -475,7 +475,7 @@
+ 
+ CacheHit PrefixCache::probe_hit(const std::vector<int32_t>& tokens,
+                                 const std::vector<MMContentKey>& mm,
+-                                const HitCap* cap) const {
++                                const HitCap* cap, bool include_host) const {
+     CacheHit hit;
+     if (!enabled_ || tokens.empty()) return hit;
+ 
+@@ -488,7 +488,14 @@
+     for (; matched < n_full; ++matched) {
+         auto it = map_.find(hs[(size_t)matched]);
+         if (it == map_.end()) { departed = true; break; }
+-        if (!it->second.in_lru) break;
++        if (!it->second.in_lru) {
++            /* A host-only entry is still a hit for a read-only coverage probe: restore() would
++             * bring it back before lookup() in admission. Keep it out of the default probe, whose
++             * callers act on VRAM-resident chains. */
++            if (!include_host || !tiers_ || !tiers_->host_on() ||
++                !tiers_->resident_off_device(hs[(size_t)matched]))
++                break;
++        }
+         if (!same_tokens(it->second, tokens.data() + matched * block_size_)) break;
+         last_entry = &it->second;
+     }
+--- a/core/engine.h
++++ b/core/engine.h
+@@ -965,6 +965,16 @@
+         ~Readback();
+     };
+     Readback             readback_;
++    /* Pinned landing buffer for an encoder pass's output rows (and aux planes). A device-to-host
++     * copy into pageable memory bounces through the runtime's staging buffer and stalls the step
++     * loop, the reason Readback above is pinned. Reused across passes. */
++    struct PinnedBytes {
++        void* p = nullptr;
++        int64_t bytes = 0;
++        void* reserve(int64_t want);
++        ~PinnedBytes();
++    };
++    PinnedBytes enc_readback_;
+     /* Embedding program (rad_declare_pooled): no sampler; a step's answer is the pooled buffer's
+      * first n_seq rows. `pooled_host_` is their pinned landing area, [max_seqs, pooled_dim_] f32;
+      * collect_pooled copies them behind the step and hands each row to its sink after the
+--- a/core/engine_mm.cpp
++++ b/core/engine_mm.cpp
+@@ -25,6 +25,21 @@
+ 
+ namespace rad {
+ 
++void* Engine::PinnedBytes::reserve(int64_t want) {
++    if (want <= 0) return p;
++    if (p && bytes >= want) return p;
++    void* np = rad_dev_alloc(want, RAD_MEM_HOST_PINNED);
++    if (!np) return nullptr;
++    if (p) rad_dev_free(p, RAD_MEM_HOST_PINNED);
++    p = np;
++    bytes = want;
++    return p;
++}
++
++Engine::PinnedBytes::~PinnedBytes() {
++    if (p) rad_dev_free(p, RAD_MEM_HOST_PINNED);
++}
++
+ int Engine::run_encodes() {
+     std::vector<std::shared_ptr<mm::Item>> items;
+     sched_.take_encodes(&items);
+@@ -237,76 +252,92 @@
+             mm::Item& it = *const_cast<mm::Item*>(p.item);
+             const int64_t first = it.row_at(p.seg0);
+             const int64_t rows = it.row_at(p.seg0 + p.n_seg) - first;
+-            const int64_t bytes = rows * n_embd * (int64_t)sizeof(uint16_t);
+             if (!it.types.empty()) {
+                 if (enc.n_aux > 0) return finish_copies(RAD_E_UNSUPPORTED);
+                 typed.push_back(TypedPart{ &it, row * n_embd * (int64_t)sizeof(uint16_t), rows });
+-                row += rows;
+-                continue;
+-            }
+-            const int copy_status = rad_memcpy_async(it.embd.data() + first * n_embd,
+-                                     static_cast<const char*>(out) +
+-                                         row * n_embd * (int64_t)sizeof(uint16_t),
+-                                     bytes, r0.ctx.stream());
+-            if (copy_status < 0) return finish_copies(copy_status);
+-            for (int tap = 0; tap < enc.n_aux; ++tap) {
+-                const int aux_status = rad_memcpy_async(it.aux_embd[(size_t)tap].data() + first * n_embd,
+-                                         aux[tap] + row * n_embd * (int64_t)sizeof(uint16_t),
+-                                         bytes, r0.ctx.stream());
+-                if (aux_status < 0) return finish_copies(aux_status);
+             }
+             row += rows;
+         }
+-        /* Sync every rank's stream: the next pass rewrites every rank's staging and arena. */
+-        RAD_TRY(finish_copies(RAD_OK));
+-
+-        /* Typed spans: the image rows take the pass's output, every other position the
+-         * encoder's learned row for its type (0 start, 2 newline, 3 end). */
+-        if (!typed.empty()) {
+-            int64_t ncopy = 0;
+-            for (const TypedPart& t : typed)
+-                ncopy = std::max(ncopy, t.off / (int64_t)sizeof(uint16_t) + t.rows * n_embd);
+-            /* `out` is the encoder's device buffer. The untyped path copies with
+-             * rad_memcpy_async; a host memcpy of that pointer faults. */
+-            std::vector<uint16_t> host_out((size_t)ncopy, 0);
+-            if (ncopy > 0 &&
+-                rad_memcpy_async(host_out.data(), out,
+-                                 host_out.size() * sizeof(uint16_t), r0.ctx.stream()) < 0)
+-                return RAD_E_STATE;
+-            auto drain_typed = [&]() {
+-                if (rad_stream_sync(r0.ctx.stream()) < 0)
+-                    fatal("encoder typed readback did not drain; host staging is still owned");
+-            };
+-            std::vector<uint16_t> sr((size_t)(4 * n_embd), 0);
+-            if (enc.span_rows) {
+-                void* sp = r0.ctx.buf_ptr(enc.span_rows);
+-                if (sp &&
+-                    rad_memcpy_async(sr.data(), sp, (size_t)(4 * n_embd) * sizeof(uint16_t),
+-                                     r0.ctx.stream()) < 0) {
+-                    drain_typed();
+-                    return RAD_E_STATE;
+-                }
++        const int64_t total_rows = row;
++        /* One landing buffer for the pass: a device-to-host copy into a pageable host vector
++         * bounces synchronously through the runtime's staging buffer and blocks the step loop
++         * (Engine::Readback's note). Read every produced plane into pinned memory, then copy from
++         * there into the items; the buffer is reused and grows to the largest pass. */
++        const int64_t plane_bytes = total_rows * n_embd * (int64_t)sizeof(uint16_t);
++        void* span_ptr = (!typed.empty() && enc.span_rows)
++            ? r0.ctx.buf_ptr(enc.span_rows) : nullptr;
++        const bool have_span = span_ptr != nullptr;
++        const int64_t span_bytes = have_span
++            ? 4 * n_embd * (int64_t)sizeof(uint16_t) : 0;
++        const int64_t host_bytes = plane_bytes * (1 + enc.n_aux) + span_bytes;
++        char* host = nullptr;
++        std::vector<char> pageable;
++        if (host_bytes > 0) {
++            host = static_cast<char*>(enc_readback_.reserve(host_bytes));
++            if (!host) {
++                pageable.resize((size_t)host_bytes);
++                host = pageable.data();
++            }
++            int copy_rc = RAD_OK;
++            if (plane_bytes > 0) {
++                copy_rc = rad_memcpy_async(host, out, plane_bytes, r0.ctx.stream());
++                for (int tap = 0; tap < enc.n_aux && copy_rc >= 0; ++tap)
++                    copy_rc = rad_memcpy_async(host + plane_bytes * (1 + tap), aux[tap],
++                                               plane_bytes, r0.ctx.stream());
+             }
+-            drain_typed();
+-            for (const TypedPart& t : typed) {
+-                mm::Item& it = *t.it;
+-                const uint16_t* src = host_out.data() + t.off / (int64_t)sizeof(uint16_t);
+-                it.embd.assign((size_t)it.expand.size() * (size_t)n_embd, 0);
+-                int64_t k = 0;
+-                for (size_t pos = 0; pos < it.types.size() && pos < it.expand.size(); ++pos) {
+-                    const size_t ty = it.types[pos];
+-                    const uint16_t* from = src + k * n_embd;
+-                    if (ty != 1) {
+-                        if (ty > 3) return RAD_E_INVAL;
+-                        from = sr.data() + ty * (size_t)n_embd;
+-                    }
+-                    std::memcpy(it.embd.data() + pos * (size_t)n_embd, from,
+-                                (size_t)n_embd * sizeof(uint16_t));
+-                    if (ty == 1) ++k;
++            if (copy_rc >= 0 && have_span)
++                copy_rc = rad_memcpy_async(host + plane_bytes * (1 + enc.n_aux), span_ptr,
++                                           span_bytes, r0.ctx.stream());
++            if (copy_rc < 0) return finish_copies(copy_rc);
++            RAD_TRY(finish_copies(RAD_OK));
++        } else {
++            RAD_TRY(finish_copies(RAD_OK));
++        }
++        const char* main_host = host;
++        std::vector<uint16_t> zero_span;
++        const uint16_t* span = have_span
++            ? reinterpret_cast<const uint16_t*>(host + plane_bytes * (1 + enc.n_aux))
++            : nullptr;
++        if (!typed.empty() && !span) {
++            zero_span.assign((size_t)(4 * n_embd), 0);
++            span = zero_span.data();
++        }
++        row = 0;
++        for (const BatchBuilder::EncoderPart& p : parts) {
++            mm::Item& it = *const_cast<mm::Item*>(p.item);
++            const int64_t first = it.row_at(p.seg0);
++            const int64_t rows = it.row_at(p.seg0 + p.n_seg) - first;
++            const int64_t bytes = rows * n_embd * (int64_t)sizeof(uint16_t);
++            if (!it.types.empty()) { row += rows; continue; }
++            if (bytes > 0) {
++                std::memcpy(it.embd.data() + first * n_embd,
++                            main_host + row * n_embd * (int64_t)sizeof(uint16_t), (size_t)bytes);
++                for (int tap = 0; tap < enc.n_aux; ++tap)
++                    std::memcpy(it.aux_embd[(size_t)tap].data() + first * n_embd,
++                                host + plane_bytes * (1 + tap) +
++                                    row * n_embd * (int64_t)sizeof(uint16_t), (size_t)bytes);
++            }
++            row += rows;
++        }
++        /* Typed spans: the image rows take the pass's output, every other position the encoder's
++         * learned row for its type (0 start, 2 newline, 3 end). */
++        for (const TypedPart& t : typed) {
++            mm::Item& it = *t.it;
++            const uint16_t* src = reinterpret_cast<const uint16_t*>(main_host + t.off);
++            it.embd.assign((size_t)it.expand.size() * (size_t)n_embd, 0);
++            int64_t k = 0;
++            for (size_t pos = 0; pos < it.types.size() && pos < it.expand.size(); ++pos) {
++                const size_t ty = it.types[pos];
++                const uint16_t* from = src + k * n_embd;
++                if (ty != 1) {
++                    if (ty > 3) return RAD_E_INVAL;
++                    from = span + ty * (size_t)n_embd;
+                 }
++                std::memcpy(it.embd.data() + pos * (size_t)n_embd, from,
++                            (size_t)n_embd * sizeof(uint16_t));
++                if (ty == 1) ++k;
+             }
+         }
+-
+         if (dump_dir && *dump_dir && !dump_bufs.empty()) {
+             for (const DumpBuf& d : dump_bufs) {
+                 for (size_t bi = 1; bi < prog.buffers.size(); ++bi) {
+--- a/docs/GUIDE.md
++++ b/docs/GUIDE.md
+@@ -144,6 +144,7 @@
+ | `spec-ngram` / `spec-ngram-max` | `0` | Prompt-lookup n-gram drafting |
+ | `prefix-cache-mib` | auto | Host RAM budget for evicted prefix-cache blocks & checkpoints |
+ | `prefix-cache-save` | off | File the host tier and checkpoints are written to on a graceful stop and loaded from (then deleted) at the next start; raise the stop timeout to cover the write |
++| `prefix-cache-media-skip` | `true` | Skip the media encoder for rows a prefix-cache hit already covers (false always encodes, for debugging) |
+ | `checkpoint-interval` | `2048` | Token interval between linear-attention state checkpoints |
+ | `checkpoint-dir` / `checkpoint-io` | off / `direct` | Back linear-attention checkpoints on a sparse file in `checkpoint-dir` (`direct` or `buffered` I/O) instead of pinned host RAM |
+ | `checkpoint-staging-slots` | `2` | Pinned staging ring depth (`2..32`) for `checkpoint-dir`; raise to prevent dropped checkpoints under fast prefill or concurrent requests |

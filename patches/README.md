@@ -2,10 +2,10 @@
 
 0001–0004 取自 **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)**（非官方 WSL2 移植项目），
 其中 0001/0002 是 godzillakong 在 [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341) 的工作，
-0003/0004 由 bruns20 完成；0005–0010 为本仓库所写。
+0003/0004 由 bruns20 完成；0005–0011 为本仓库所写。
 Patches 0001–0004 come from [bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl); 0001/0002 are
 godzillakong's work from [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341), 0003/0004 are
-bruns20's. 0005–0010 were written for this repository.
+bruns20's. 0005–0011 were written for this repository.
 
 按编号顺序打；`scripts/deploy.sh` 会自动处理打不上的 hunk（见下表"备注"）。
 Apply in numeric order. `scripts/deploy.sh` fills in the hunks that no longer apply (see "Notes").
@@ -22,6 +22,7 @@ Apply in numeric order. `scripts/deploy.sh` fills in the hunks that no longer ap
 | 0008 | `libr3d/r3dh_attn_window.hip`、`r3d_rows.cpp`、`r3d_plugin.h` | 补 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 | 本仓库 | 只有用 DFlash2 草稿头才需要；不装则是不带 kernel 的一档 |
 | 0009 | `core/runtime/cputail.h` | `kCtFbFf` 384→512：让单卡 tp 1 的 512 宽专家进得了 CPU-tail 的准入 | 本仓库 | 不改则 tail 只报 `armed`、一层都不接管，且日志无提示；只影响 `RADIANCE_CPU_TAIL=1` |
 | 0010 | `core/runtime/issue.cpp`、`core/device/aql.cpp` | 8192 条派发环形缓冲（无同步），stuck-exit 前 dump | 本仓库 | 调试用、**默认不装**（`deploy.sh` 跳过；`RAD_DEBUG=1` 才打）。只覆盖设备侧 stall，尚未验证；host 侧互等走不到这条路径 |
+| 0011 | `core/sched/*`、`core/mem/prefix.*`、`core/engine*.cpp`、`core/mm/processor.h` 等 | prefix cache 命中覆盖媒体 token 时跳过 encoder；新增 `prefix-cache-media-skip`（默认 true，false 回退每轮编码）；host-only 缓存只读探测；命中不足时自动重编码；encoder 输出改 pinned 回读 | 本仓库 | 带图长会话不再每轮重编码全部历史图片；实测 WSL mx32 ~480k token 带图会话 TTFT 约 62 s → 1.6–1.8 s；Windows 原生 Brilliance 同一补丁也验证过 |
 
 **不要设 `RADIANCE_NO_PRELOAD`。** 2.9.0 + 本仓库补丁下预载正常（3955 kernel / 244 ms）；关掉预载会退化成运行中懒加载，在 WSL2/DXG 上挂死队列（gdb：rank 线程卡在 `module_load`，step 线程等 `RankBarrier`）。
 "预载崩在 `bundle_code_object`" 只对旧构建成立，已作废。

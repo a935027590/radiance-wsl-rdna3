@@ -40,7 +40,7 @@ bash scripts/prepare.sh fetch               # 只下载源码、补丁、模型
 | 2 | **ROCm 7.2.4** | 脚本 `prereqs`（官方 apt 源） | 验证只认 `/opt/rocm/bin/rocminfo`；系统自带的 5.7 版 `libhsa-runtime64` 会抢先 |
 | 3 | **librocdxg**（`rocdxg-roct` 1.2.2） | 脚本自动下载（GitHub Releases，WSL 里不通就退回 `ghfast.top` 镜像，带 sha256 校验） | 离线时把 `rocdxg-roct_1.2.2_amd64.deb` 放进 `/opt/debs/`；**不要**用系统 `libhsakmt.so.1` 软链替代 |
 | 4 | 源码 v2.9.0 | 脚本 `fetch`（codeberg，约 80 MB） | 解压到 `/opt/radiance29` |
-| 5 | 补丁 ×8（`0001–0008`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做 |
+| 5 | 补丁 ×9（默认 `0001–0005`、`0007–0009`、`0011`） | 脚本从 `patches/` 复制 | 0001 的 hunk 4、0002 的两处由 `deploy.sh` 代做；0006 / 0010 走 `RAD_DEBUG=1` |
 | 6 | 模型容器 | 脚本 `fetch`（见下表） | 3R / 4R 二选一 |
 | 7 | `scripts/deploy.sh` | 仓库自带 | 幂等，可反复跑 |
 | 8 | 配置 | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | 换容器只改 `model` 一行 |
@@ -85,6 +85,7 @@ RAD_SRC=/opt/radiance29 RAD_PATCHES=/opt/radiance-patches bash scripts/deploy.sh
 | 0008 | `libr3d/r3dh_attn_window.hip`、`r3d_rows.cpp`、`r3d_plugin.h` | 用 DFlash2 草稿头才需要；补 head_dim 128 / gqa 8 / int8 缓存的窗口注意力 |
 | 0009 | `core/runtime/cputail.h` | `kCtFbFf` 384→512；单卡 tp 1 的 512 宽专家才进得了 CPU-tail 准入（只影响 `RADIANCE_CPU_TAIL=1`；不改则 tail 报 `armed` 但一层都不接管、无日志） |
 | 0010 | `core/runtime/issue.cpp`、`core/device/aql.cpp` | 调试用，**默认不装**（`deploy.sh` 跳过，`RAD_DEBUG=1` 才打）：8192 条派发环形缓冲，stuck-exit 前 dump；只覆盖设备侧 stall，尚未验证 |
+| 0011 | `core/sched/*`、`core/mem/prefix.*`、`core/engine*.cpp` 等 | prefix cache 命中覆盖媒体 token 时跳过 encoder；新增 `prefix-cache-media-skip`（默认 `true`，`false` 回退每轮编码）；encoder 输出改 pinned 回读 |
 | 源码 A | `libr3d/r3d_rows.cpp` | 必需；无 `/sys/class/kfd` 时认 `/dev/dxg`，否则插件拒绝加载 |
 | 源码 B | `core/place/planner.cpp` | 兜底；host-only 且不可映射的权重进 host pool |
 
@@ -128,6 +129,8 @@ models:
     prefix-cache-mib: 8192
     # 跨重启：优雅退出时把缓存写到这个文件，下次启动校验通过就加载并删除它
     prefix-cache-save: /opt/prefix-cache.bin
+    # 媒体 token 已被 prefix cache 覆盖时跳过 encoder（默认 true；调试可设 false）
+    prefix-cache-media-skip: true
 ```
 
 实测（7900 XT，llama-benchy 0.4.0，冷请求、单并发）：
@@ -148,6 +151,7 @@ models:
 | `checkpoint-slots` | `32` | 前缀缓存槽位 | 多轮对话做缓存匹配；**太小**命中率下降并重新 prefill |
 | `prefix-cache-mib` | `8192` | 主机侧前缀缓存 | 结束的对话的 KV 拷到内存，命中免 prefill；**KV 流式时不可用** |
 | `prefix-cache-save` | `/opt/prefix-cache.bin` | 跨重启缓存 | 优雅退出写盘，启动加载后删除；**必须**配 `prefix-cache-mib` |
+| `prefix-cache-media-skip` | `true` | 媒体编码跳过 | 图片/视频 token 已被 prefix cache 覆盖时跳过 encoder；设为 `false` 强制每轮重编码（调试） |
 | `max-num-batched-tokens` | `2048` | 单步 token 上限 | 和 `checkpoint-interval`、`max-model-len` 一起定：chunk 4096 要 `checkpoint-interval: 4096` 且窗口 ≤512K；8192 要 interval 8192 且 ≤256K；1M 只有 2048（QSA score plane 限制；`prefill-span: 2` 可在 1M 上开 4096，但 span arena 吃显存） |
 | `num-speculative-tokens` | `3`（长上下文可用 `7`） | 草稿深度 | 只有 1/3/7 合法（`2` 直接启动失败）；短上下文用 3，长上下文（512K/1M）可用 7 |
 | `ngram-placement` | `disk`（`ram`） | PLE 加载 | `disk` 把 19 GiB PLE 表放 SSD；`ram` 多占 19 GiB 内存 |
@@ -161,6 +165,7 @@ models:
 
 1. 不用重启缓存（或改用流式 KV）时，把 `prefix-cache-mib` 与 `prefix-cache-save` 两行删掉。
 2. 前缀缓存实测（32k 对话）：退出 `saved 1.20 GiB in 1.6 s`；重启 `loaded in 0.4 s`；同 prompt `ttft 8.55s → 1.31s`。
+3. 带图片的长会话：Radiance 2.9.0 默认会在每个请求里重编码全部图片，即使 prefix cache 已覆盖媒体 token；0011 默认开启 `prefix-cache-media-skip`。实测 WSL mx32、约 480k token、带历史图片的会话：TTFT 约 **61–64 s → 1.6–1.8 s**，热请求的 `encode_items` 不再增长。设为 `false` 可回到旧行为；只有命中范围覆盖的媒体会跳过，尾部新图仍正常编码。
 
 ### CPU-tail（可选）
 
@@ -314,7 +319,7 @@ Environment: `MODEL` (`df2|iq3r|iq4r|none`, default `df2`), `RAD_SRC` (`/opt/rad
 | 2 | **ROCm 7.2.4** | `scripts/prepare.sh prereqs` (official apt repo) | Verify with `/opt/rocm/bin/rocminfo` only; the distro's 5.7 `libhsa-runtime64` shadows it |
 | 3 | **librocdxg** (`rocdxg-roct` 1.2.2) | Downloaded automatically (GitHub Releases, falls back to the `ghfast.top` mirror, sha256 checked) | Offline: drop `rocdxg-roct_1.2.2_amd64.deb` into `/opt/debs/`; never symlink the system `libhsakmt.so.1` |
 | 4 | Source v2.9.0 | `prepare.sh fetch` (codeberg, ~80 MB) | Extracted to `/opt/radiance29` |
-| 5 | 8 patches (`0001–0008`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh` |
+| 5 | 9 patches by default (`0001–0005`, `0007–0009`, `0011`) | Copied from `patches/` | 0001 hunk 4 and two 0002 hunks are applied by `deploy.sh`; 0006 / 0010 need `RAD_DEBUG=1` |
 | 6 | Model container | `prepare.sh fetch` | IQ3R or IQ4R |
 | 7 | `scripts/deploy.sh` | In this repo | Idempotent |
 | 8 | Config | `configs/qwen4-iq3r-1m-df2.yaml` → `/opt/` | another container: change the `model` line |
@@ -359,6 +364,7 @@ Environment: `RAD_SRC` / `RAD_PATCHES` / `RAD_BUILD` / `RAD_GPU` (`gfx1100`) / `
 | 0008 | `libr3d/r3dh_attn_window.hip`, `r3d_rows.cpp`, `r3d_plugin.h` | Only needed for the DFlash2 drafter: head_dim 128 / gqa 8 / int8-cache windowed attention |
 | 0009 | `core/runtime/cputail.h` | `kCtFbFf` 384→512: lets tp 1's 512-wide experts pass the CPU-tail admission (only affects `RADIANCE_CPU_TAIL=1`; without it the tail reports `armed` yet takes nothing, with no log) |
 | 0010 | `core/runtime/issue.cpp`, `core/device/aql.cpp` | Debug, **skipped by default** (`RAD_DEBUG=1` to apply): 8192-slot dispatch ring, dumped on the stuck-exit path; device-side stalls only, unverified |
+| 0011 | `core/sched/*`, `core/mem/prefix.*`, `core/engine*.cpp`, etc. | Skips the media encoder for rows already covered by the prefix cache; adds `prefix-cache-media-skip` (default `true`, `false` restores per-turn encoding); encoder output now uses a pinned readback buffer |
 | Source A | `libr3d/r3d_rows.cpp` | Required: accept the machine through `/dev/dxg` when there is no `/sys/class/kfd` |
 | Source B | `core/place/planner.cpp` | Fallback: host-only, non-mappable weights pinned in the host pool |
 
@@ -381,6 +387,8 @@ Measured (7900 XT, llama-benchy 0.4.0, cold requests, concurrency 1):
 Key knobs: `kv-resident` must equal `max-model-len` for fully resident KV (streaming is slower and cannot be cached offline); `kv-cache-dtype: i4r` is 6.4 GiB for 1M; `host-pool-mib: 12288` holds the experts that do not fit; `gpu-headroom-mib: 1024` is desktop headroom; `checkpoint-slots: 32` plus `prefix-cache-mib`/`prefix-cache-save` keep multi-turn context across turns and restarts; chunk size pairs with `checkpoint-interval` and `max-model-len` (4096 needs `checkpoint-interval: 4096` and a ≤512K window; 8192 needs interval 8192 and ≤256K; 1M stays at 2048 — QSA plane limit; `prefill-span: 2` allows 4096 at 1M at an arena cost); `num-speculative-tokens: 3` for short context, `7` is fine on long context (only 1/3/7 are legal; 2 fails to start); `ngram-placement: disk` keeps the 19 GiB PLE table on SSD.
 
 Prefix-cache facts (32k conversation): save `1.20 GiB in 1.6 s` on graceful exit, load `0.4 s` on the next start, then `ttft 8.55s → 1.31s` for the same prompt.
+
+Image-heavy long sessions: Radiance 2.9.0 has `prefix-cache-media-skip` on by default from patch 0011. In a WSL mx32 session of ~480k tokens with historical images, TTFT dropped from ~61–64 s to **1.6–1.8 s**, and `encode_items` stopped growing on warm requests. Set `prefix-cache-media-skip: false` to restore the old per-turn encoding; only media covered by the reused prefix is skipped, so new tail images still encode.
 
 ### CPU-tail (optional)
 

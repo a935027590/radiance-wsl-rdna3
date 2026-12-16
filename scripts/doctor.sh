@@ -77,6 +77,7 @@ chk_patch() {
 chk_patch "0001-host-kargs" "$RAD_SRC/core/device/aql.cpp" 'host_kargs'
 chk_patch "0005-bf16-hc-write" "$RAD_SRC/libr3d/r3d_rows.cpp" 'hc_write_read_bf16'
 chk_patch "0007-ngram-disk" "$RAD_SRC/core/place/planner.cpp" 'ngram_to_disk'
+chk_patch "0011-prefix-media" "$RAD_SRC/core/sched/scheduler.cpp" 'media_prefix_reuse'
 
 # --- 8. 模型 ---
 MODEL=${MODEL:-/opt/models/qwen4-35b-a3b-iq3r-v4.rad}

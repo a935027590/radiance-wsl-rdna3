@@ -56,7 +56,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 |---|---|
 | `build.sh` / `run.sh` | 根目录入口：一条命令构建 / 起停服务（`-d`、`--stop`、`--stop-graceful`、`--probe`） |
 | `configs/` | `qwen4-iq3r-1m-df2.yaml`（IQ3R + DFlash2）；`swift-iq8r-512k-c4096.yaml`（IQ8R 512K 窗口 + chunk 4096，速度/上下文均衡档） |
-| `patches/` | 8 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
+| `patches/` | 9 个补丁，按序打；`deploy.sh` 会补上打不上的 hunk |
 | `scripts/` | `prepare.sh`、`deploy.sh`、`rocr-backport.sh`、`verify.sh`、`doctor.sh`、起停 4 件套 |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md)（部署，含图像识别附录）、[`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md)（故障排查） |
 
@@ -66,11 +66,11 @@ Windows 11（虚拟化开启）+ AMD Adrenalin 驱动；磁盘 ≥150 GB；内�
 
 ### 来源与致谢
 
-补丁 0001–0004 来自 **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)** 的非官方 WSL2 移植项目，其中 0001/0002 是 godzillakong 在 [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341) 的工作，0003/0004 由 bruns20 完成；本仓库在它们之上补了 0005–0008、WSL 下的两处源码改动、配置、脚本与文档。本仓库的目录约定（根目录 `build.sh` / `run.sh`、`patches/`）也参考了那个项目。
+补丁 0001–0004 来自 **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)** 的非官方 WSL2 移植项目，其中 0001/0002 是 godzillakong 在 [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341) 的工作，0003/0004 由 bruns20 完成；本仓库在它们之上补了 0005–0011、WSL 下的两处源码改动、配置、脚本与文档。本仓库的目录约定（根目录 `build.sh` / `run.sh`、`patches/`）也参考了那个项目。
 
 ### 许可
 
-Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–0004 来自社区 PR（codeberg #341，作者 godzillakong / bruns20），0005–0008 与本仓库其余文件为自制。模型容器不随仓库分发，需从 Hugging Face 自行下载（各自的许可）。补丁逐个说明见 [`patches/README.md`](patches/README.md)。
+Apache-2.0，见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)：补丁 0001–0004 来自社区 PR（codeberg #341，作者 godzillakong / bruns20），0005–0011 与本仓库其余文件为自制。模型容器不随仓库分发，需从 Hugging Face 自行下载（各自的许可）。补丁逐个说明见 [`patches/README.md`](patches/README.md)。
 
 ---
 
@@ -124,7 +124,7 @@ python -m llama_benchy --base-url http://127.0.0.1:8000/v1 --model qwen4-iq3r-df
 |---|---|
 | `build.sh` / `run.sh` | Root entry points: one command to build / to serve (`-d`, `--stop`, `--stop-graceful`, `--probe`) |
 | `configs/` | `qwen4-iq3r-1m-df2.yaml` (IQ3R + DFlash2); `swift-iq8r-512k-c4096.yaml` (IQ8R, 512K window + 4096-token chunks — the speed/context sweet spot) |
-| `patches/` | 8 patches; hunks that no longer apply are filled in by `deploy.sh` |
+| `patches/` | 9 patches; hunks that no longer apply are filled in by `deploy.sh` |
 | `scripts/` | `prepare.sh`, `deploy.sh`, `rocr-backport.sh`, `verify.sh`, `doctor.sh`, four start/stop scripts |
 | `docs/` | [`DEPLOY.md`](docs/DEPLOY.md) (deployment, with a vision appendix), [`TROUBLESHOOT.md`](docs/TROUBLESHOOT.md) |
 
@@ -134,8 +134,8 @@ Windows 11 with virtualisation; AMD Adrenalin driver; ≥150 GB disk; ≥32 GiB 
 
 ### Credits
 
-Patches 0001–0004 come from **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)**, an unofficial WSL2 port; 0001/0002 are godzillakong's work from [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341), 0003/0004 were written by bruns20. This repository adds patches 0005–0008, the two WSL-specific source edits, configs, scripts and docs — and follows that project's layout conventions (root `build.sh` / `run.sh`, `patches/`).
+Patches 0001–0004 come from **[bruns20/radiance-wsl](https://github.com/bruns20/radiance-wsl)**, an unofficial WSL2 port; 0001/0002 are godzillakong's work from [codeberg #341](https://codeberg.org/StillDeadcode/radiance/issues/341), 0003/0004 were written by bruns20. This repository adds patches 0005–0011, the two WSL-specific source edits, configs, scripts and docs — and follows that project's layout conventions (root `build.sh` / `run.sh`, `patches/`).
 
 ### License
 
-Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Patches 0001–0004 come from the community pull request codeberg #341 (authors godzillakong and bruns20); 0005–0008 and everything else here were written for this repository. Model containers are not bundled — download them from Hugging Face under their own terms. Per-patch notes: [`patches/README.md`](patches/README.md).
+Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Patches 0001–0004 come from the community pull request codeberg #341 (authors godzillakong and bruns20); 0005–0011 and everything else here were written for this repository. Model containers are not bundled — download them from Hugging Face under their own terms. Per-patch notes: [`patches/README.md`](patches/README.md).

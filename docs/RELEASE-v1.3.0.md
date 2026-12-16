@@ -1,5 +1,3 @@
-> 草稿：1.3 尚未发布，内容还会继续补充。
-
 WSL 空闲占用的两个修复（ROCm HSA、WSLg），以及带图片长会话的媒体重复编码修复（补丁 0011）。
 
 ## 包含
@@ -32,8 +30,6 @@ WSL 空闲占用的两个修复（ROCm HSA、WSLg），以及带图片长会话�
   `scripts/rocr-backport.sh`（或 `prepare.sh prereqs`）。部署细节见 [`DEPLOY.md`](DEPLOY.md)。
 
 ---
-
-> Draft: 1.3 is not released yet; more will be added.
 
 Two WSL idle fixes (ROCm HSA and WSLg) plus the media re-encoding fix for image-heavy long sessions (patch 0011).
 

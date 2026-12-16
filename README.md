@@ -1,5 +1,16 @@
 # Radiance on WSL2 / RX 7000 series
 
+> **项目状态 / Project status**
+>
+> 本仓库大概率不再更新。RDNA3 Rad 引擎的 Windows 原生部署已通过
+> [Brilliance](https://github.com/adamczhang/Brilliance) 实现；[PR #32](https://github.com/adamczhang/Brilliance/pull/32)
+> 已提交，作者已回复，计划于下个版本加入支持。
+>
+> This repository is unlikely to receive further updates. Native Windows deployment of the RDNA3 Rad
+> engine is now implemented through [Brilliance](https://github.com/adamczhang/Brilliance);
+> [PR #32](https://github.com/adamczhang/Brilliance/pull/32) has been submitted and the author has
+> replied that support is planned for the next version.
+
 > 非官方社区部署方案，与 Radiance 上游无隶属关系。
 > Unofficial community deployment kit; not affiliated with the Radiance project.
 
